@@ -167,9 +167,9 @@ decoded values in memory. No collection
 index is implied. Callers constructing driver queries directly should supply
 normalized values; drivers determine their supported operators and values.
 
-`ctx.NewAttrSet(object, name)` builds an `*mdd.ObjectSet` from the attribute's
-metadata query. `mdd.AttrSet[T](object, name)` builds a typed set in the object's
-transaction context.
+`object.NewAttrSet(name)` builds an `*mdd.ObjectSet` from the attribute's
+metadata query in the object's transaction context. `mdd.AttrSet[T](object, name)`
+builds a typed set in the same context.
 It evaluates `{...}` expressions against the object using its Go methods and
 stored attributes, parses the result with `xquery`, and translates its
 filters, ordering, limit and offset into a driver query. Each call creates an
@@ -181,10 +181,10 @@ referenced field must be stored in its model's primary table. Collections,
 computed query fields and `select` are not supported and cause a panic. The
 chosen driver can impose additional query restrictions.
 
-For a predefined object, use an active context from the same configuration
-with `ctx.NewAttrSet(object, name)` or `mdd.AttrSet[T](object, name, ctx)`. The
-predefined object supplies template values, and the active context runs the
-query.
+`object.MDDContext()` returns the base `*mdd.Context`. For predefined model
+items, it looks up the current execution context from the same configuration
+and returns nil when that context is unavailable. Use `ctx.NewAttrSet(object, name)`
+to create an `*mdd.ObjectSet` in an explicit context.
 
 Metadata stores template expressions as strings. The first `Application.Open`
 for a configuration compiles and caches model `to_title`, `to_description`, and

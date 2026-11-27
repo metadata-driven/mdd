@@ -259,7 +259,7 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 		}
 		method := goName(attr.Name())
 		switch method {
-		case "Object", "MDDContext", "Set":
+		case "Object", "MDDContext", "NewAttrSet", "Set":
 			return fmt.Errorf("%s: accessor %s conflicts with the embedded mdd.Object API", attr.Path(), method)
 		}
 		info := attr.Type()

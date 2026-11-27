@@ -336,7 +336,7 @@ The Go API also provides `WhereContainsAll`. See the
 [runtime reference](docs/runtime.md) for collection query semantics and driver
 support.
 
-A `set<order>` attribute with a `query` is accessed with `mdd.AttrSet[Order]`, as shown by `User.Orders()` above. Its placeholders are evaluated against the user. For a predefined user, use `ctx.NewAttrSet(user, "orders")` or pass `ctx` as the third argument to `mdd.AttrSet[Order]`. Query template placeholders passed to `Set.Query` are evaluated against the application context. See [`tests/query_test.go`](tests/query_test.go) and the [runtime reference](docs/runtime.md) for examples and supported behavior.
+A `set<order>` attribute with a `query` is accessed with `mdd.AttrSet[Order]`, as shown by `User.Orders()` above, or dynamically with `user.NewAttrSet("orders")`. Its placeholders are evaluated against the user. For a predefined user, these methods use the current execution context from the same configuration. Use `ctx.NewAttrSet(user, "orders")` to create an `*mdd.ObjectSet` in an explicit context. Query template placeholders passed to `Set.Query` are evaluated against the application context. See [`tests/query_test.go`](tests/query_test.go) and the [runtime reference](docs/runtime.md) for examples and supported behavior.
 
 ## Events and validation
 

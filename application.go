@@ -174,11 +174,13 @@ func (a *Application[C]) execute(c context.Context, w io.Writer, r *http.Request
 	base = core
 	base.SetLogPrefix(logPrefix)
 	check(base.Err())
-	if hook, ok := any(ctx).(interface{ OnInit() }); ok {
-		hook.OnInit()
-	}
-	fn(ctx)
-	base.commit()
+	execMDDContext(core, func() {
+		if hook, ok := any(ctx).(interface{ OnInit() }); ok {
+			hook.OnInit()
+		}
+		fn(ctx)
+		base.commit()
+	})
 	return base, nil
 }
 

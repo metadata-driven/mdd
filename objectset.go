@@ -36,7 +36,18 @@ func (ctx *Context) NewAttrSet(obj Object, name string) *ObjectSet {
 	if nilModel(obj) {
 		return nil
 	}
-	owner := obj.objectCore()
+	return ctx.newAttrSet(obj.objectCore(), name)
+}
+
+// NewAttrSet creates a set from an attribute in the object's transaction context.
+func (o *object) NewAttrSet(name string) *ObjectSet {
+	if o == nil {
+		return nil
+	}
+	return o.MDDContext().newAttrSet(o, name)
+}
+
+func (ctx *Context) newAttrSet(owner *object, name string) *ObjectSet {
 	attr := ctx.setAttribute(owner, name)
 	set := ctx.NewSet(attr.Type().Target.Path())
 	set.applyAttrQuery(attr, owner.self)

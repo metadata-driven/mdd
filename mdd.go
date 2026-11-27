@@ -155,7 +155,7 @@ func Is(obj objectValue, values ...any) bool {
 	return !nilModel(obj) && obj.objectCore().Is(values...)
 }
 
-// Ctx returns the model's context, or nil for a nil model.
+// Ctx returns the model's application-specific context, if available.
 func Ctx[C any, P interface {
 	*S
 	objectValue
@@ -167,7 +167,7 @@ func Ctx[C any, P interface {
 	if ctx == nil {
 		return nil
 	}
-	return ctx.(*C)
+	return ctx.self.(*C)
 }
 
 // Attr reads a model attribute as T, returning the zero value for a nil model
@@ -193,23 +193,13 @@ func Attr[T any](obj interface {
 }
 
 // AttrSet returns the typed set described by an object's set attribute.
-// It defaults to the object's context. Predefined objects require an active context.
-func AttrSet[T any](obj Object, name string, contexts ...ContextProvider) *Set[T] {
+// Predefined objects use the current execution context.
+func AttrSet[T any](obj Object, name string) *Set[T] {
 	if nilModel(obj) {
 		return nil
 	}
 	owner := obj.objectCore()
-	ctx := owner.ctx
-	switch len(contexts) {
-	case 0:
-	case 1:
-		ctx = nil
-		if !nilModel(contexts[0]) {
-			ctx = contexts[0].contextCore()
-		}
-	default:
-		panic("mdd: AttrSet accepts at most one context")
-	}
+	ctx := owner.MDDContext()
 	attr := ctx.setAttribute(owner, name)
 	set := NewSet[T](ctx)
 	set.objectSet().applyAttrQuery(attr, owner.self)

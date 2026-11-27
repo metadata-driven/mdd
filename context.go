@@ -17,11 +17,6 @@ import (
 	"github.com/metadata-driven/mdd/meta"
 )
 
-// ContextProvider is implemented by Context and application contexts that embed it.
-type ContextProvider interface {
-	contextCore() *Context
-}
-
 type Context struct {
 	context.Context
 

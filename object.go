@@ -21,13 +21,14 @@ type Object interface {
 	Description() string
 
 	Meta() meta.Model
-	MDDContext() any
+	MDDContext() *Context
 
 	Is(values ...any) bool
 	IsNew() bool
 	Deleted() bool
 	Get(attr string) any
 	Set(attr string, v any)
+	NewAttrSet(name string) *ObjectSet
 	Delete()
 
 	objectValue
@@ -126,12 +127,21 @@ func (o *object) takeChanges() driver.DataObject {
 	return changes
 }
 
-// MDDContext returns the transaction context that owns the object, if any.
-func (o *object) MDDContext() any {
-	if o == nil || o.ctx == nil || o.ctx.constant {
+// MDDContext returns the object's transaction context. Predefined model items
+// use the current execution context when it belongs to the same configuration.
+func (o *object) MDDContext() *Context {
+	if o == nil || o.ctx == nil {
 		return nil
 	}
-	return o.ctx.self
+	if !o.ctx.constant {
+		return o.ctx
+	}
+	if o.tab != nil {
+		if ctx := getRuntimeContext(); ctx != nil && ctx.schema == o.ctx.schema {
+			return ctx
+		}
+	}
+	return nil
 }
 
 func (o *object) ID() uint64 {
