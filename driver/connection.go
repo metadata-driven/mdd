@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 
 	"github.com/goldic/js"
 )
@@ -69,6 +70,11 @@ type SQLExecutor interface {
 	ExecSQL(statement string, args ...any) (sql.Result, error)
 }
 
+type notFoundError struct{}
+
+func (notFoundError) Error() string   { return "mdd: object not found" }
+func (notFoundError) StatusCode() int { return http.StatusNotFound }
+
 // DataObject maps column names to their values.
 type DataObject = js.Object
 
@@ -78,7 +84,9 @@ var (
 	// ErrBreak stops a Fetch callback without failing the query.
 	ErrBreak = errors.New("break")
 	// ErrNotFound indicates that a requested record does not exist.
-	ErrNotFound = errors.New("mdd: object not found")
+	ErrNotFound = notFoundError{}
+	// ErrUniqueConflict indicates a write that violates a uniqueness constraint.
+	ErrUniqueConflict = errors.New("driver: unique constraint conflict")
 	// ErrSQLUnsupported indicates that the storage driver does not support SQL queries.
 	ErrSQLUnsupported = errors.New("driver: SQL queries are not supported")
 )

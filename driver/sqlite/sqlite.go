@@ -23,6 +23,7 @@ import (
 	"github.com/metadata-driven/mdd/driver/internal/query"
 	"github.com/metadata-driven/mdd/driver/internal/sqlquery"
 	sqlite "modernc.org/sqlite"
+	sqliteLib "modernc.org/sqlite/lib"
 )
 
 var _ = driver.Register(open, "sqlite", "sqlite3", "db")
@@ -638,7 +639,7 @@ func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint
 		updateArgs = append(updateArgs, id)
 		result, err := t.tx.ExecContext(t.ctx, "UPDATE "+quote(table)+" SET "+strings.Join(updates, ",")+" WHERE id=?", updateArgs...)
 		if err != nil {
-			return 0, lockError(err)
+			return 0, writeError(err)
 		}
 		matched, err := result.RowsAffected()
 		if err != nil {
@@ -656,7 +657,7 @@ func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint
 	}
 	result, err := t.tx.ExecContext(t.ctx, query, args...)
 	if err != nil {
-		return 0, lockError(err)
+		return 0, writeError(err)
 	}
 	if id == 0 {
 		generated, err := result.LastInsertId()
@@ -666,6 +667,17 @@ func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint
 		return uint64(generated), nil
 	}
 	return id, nil
+}
+
+func writeError(err error) error {
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) {
+		switch sqliteErr.Code() {
+		case sqliteLib.SQLITE_CONSTRAINT_UNIQUE, sqliteLib.SQLITE_CONSTRAINT_PRIMARYKEY, sqliteLib.SQLITE_CONSTRAINT_ROWID:
+			return fmt.Errorf("%w: %w", driver.ErrUniqueConflict, err)
+		}
+	}
+	return lockError(err)
 }
 
 func (t *transaction) Increment(table string, id uint64, data driver.DataObject) error {

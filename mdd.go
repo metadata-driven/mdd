@@ -4,16 +4,12 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/metadata-driven/mdd/driver"
 	_ "github.com/metadata-driven/mdd/driver/file"
 	_ "github.com/metadata-driven/mdd/driver/json"
 	_ "github.com/metadata-driven/mdd/driver/mem"
 	_ "github.com/metadata-driven/mdd/driver/yaml"
 	"github.com/metadata-driven/mdd/meta"
 )
-
-// ErrNotFound indicates that a requested record does not exist.
-var ErrNotFound = driver.ErrNotFound
 
 // NewApp creates an application of type A and opens it with cfg.
 func NewApp[A any](cfg meta.Config) (*A, error) {

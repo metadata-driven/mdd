@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"net/http"
 	"reflect"
 	"strings"
 	"time"
@@ -447,7 +448,7 @@ func (o *object) Set(attr string, v any) {
 	}
 	metaAttr := o.attribute(attr)
 	if attr == "id" {
-		panic("mdd: id cannot be changed")
+		panic(NewHTTPError(http.StatusUnprocessableEntity, "mdd: id cannot be changed"))
 	}
 	metaAttr.storageTable()
 	if metaAttr.column == nil {
@@ -468,7 +469,12 @@ func (o *object) Set(attr string, v any) {
 func (o *object) castValue(attr *metaAttribute, value any) any {
 	info := attr.Type()
 	if !info.Collection {
-		return driver.Cast(value, attr.column.Type, false)
+		result := driver.Cast(value, attr.column.Type, false)
+		if data, ok := result.([]byte); ok && info.Length > 0 && len(data) > info.Length {
+			panic(NewHTTPError(http.StatusUnprocessableEntity,
+				fmt.Sprintf("mdd: %s has %d bytes, maximum is %d", attr.Path(), len(data), info.Length)))
+		}
+		return result
 	}
 	typ := collectionElementType(info)
 	result := driver.Cast(value, typ, true)
@@ -485,7 +491,8 @@ func (o *object) castValue(attr *metaAttribute, value any) any {
 				size--
 			}
 			if size > info.Length {
-				panic(fmt.Errorf("mdd: %s[%d] has %d bytes, maximum is %d", attr.Path(), i, size, info.Length))
+				panic(NewHTTPError(http.StatusUnprocessableEntity,
+					fmt.Sprintf("mdd: %s[%d] has %d bytes, maximum is %d", attr.Path(), i, size, info.Length)))
 			}
 		}
 	}

@@ -285,7 +285,7 @@ func (t *transaction) Set(entity string, id uint64, data driver.DataObject) (uin
 		updateArgs = append(updateArgs, id)
 		result, err := t.dbTx.ExecContext(t.ctx, t.traceSQL("UPDATE "+escName(entity)+" SET "+strings.Join(updates, ",")+" WHERE id=?"), updateArgs...)
 		if err != nil {
-			return 0, err
+			return 0, writeError(err)
 		}
 		matched, err := result.RowsAffected()
 		if err != nil {
@@ -298,7 +298,7 @@ func (t *transaction) Set(entity string, id uint64, data driver.DataObject) (uin
 	query := "INSERT INTO " + escName(entity) + " (" + strings.Join(columns, ",") + ") VALUES (" + strings.Join(placeholders, ",") + ")"
 	result, err := t.dbTx.ExecContext(t.ctx, t.traceSQL(query), args...)
 	if err != nil {
-		return 0, err
+		return 0, writeError(err)
 	}
 	if id == 0 {
 		actual, err := result.LastInsertId()
@@ -308,6 +308,15 @@ func (t *transaction) Set(entity string, id uint64, data driver.DataObject) (uin
 		return uint64(actual), nil
 	}
 	return id, nil
+}
+
+func writeError(err error) error {
+	const duplicateEntry = 1062
+	var mysqlErr *mysqlDriver.MySQLError
+	if errors.As(err, &mysqlErr) && mysqlErr.Number == duplicateEntry {
+		return fmt.Errorf("%w: %w", driver.ErrUniqueConflict, err)
+	}
+	return err
 }
 
 func (t *transaction) Increment(entity string, id uint64, data driver.DataObject) (err error) {

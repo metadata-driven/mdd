@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"time"
@@ -321,10 +322,10 @@ func (ctx *Context) flush() {
 		id := obj.id
 		isNew := id == 0
 		if id == 0 || len(main) > 0 {
-			id = must(ctx.transaction(primary.Database).Set(primary.Table.Name, id, main))
+			id = flushRecord(ctx.transaction(primary.Database).Set(primary.Table.Name, id, main))
 		}
 		for tab, values := range others {
-			must(ctx.transaction(tab.Database).Set(tab.Table.Name, id, values))
+			flushRecord(ctx.transaction(tab.Database).Set(tab.Table.Name, id, values))
 		}
 		if isNew || len(main) > 0 {
 			obj.setID(id)
@@ -337,6 +338,13 @@ func (ctx *Context) flush() {
 			}
 		}
 	}
+}
+
+func flushRecord(id uint64, err error) uint64 {
+	if errors.Is(err, driver.ErrUniqueConflict) {
+		panic(wrapHTTPError(http.StatusConflict, "A record already exists with the same unique value.", err))
+	}
+	return must(id, err)
 }
 
 func (ctx *Context) clearTxs() {
@@ -455,14 +463,25 @@ func (ctx *Context) FormValue(name string) string {
 		return ""
 	}
 	if ctx.parsedFormRequest != r {
-		check(r.ParseForm())
+		checkFormError(r.ParseForm())
 		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if mediaType == "multipart/form-data" {
-			check(r.ParseMultipartForm(32 << 20))
+			checkFormError(r.ParseMultipartForm(32 << 20))
 		}
 		ctx.parsedFormRequest = r
 	}
 	return r.Form.Get(name)
+}
+
+func checkFormError(err error) {
+	if err == nil {
+		return
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) || errors.Is(err, multipart.ErrMessageTooLarge) {
+		panic(wrapHTTPError(http.StatusRequestEntityTooLarge, "The form is too large.", err))
+	}
+	panic(wrapHTTPError(http.StatusBadRequest, "The form could not be read.", err))
 }
 
 // SetWriter sets the output for response methods. A nil writer selects os.Stdout.

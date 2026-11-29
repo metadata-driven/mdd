@@ -368,7 +368,7 @@ func checkUnique(table string, indexes []uniqueIndex, rows map[uint64]driver.Dat
 				}
 			}
 			if equal {
-				return fmt.Errorf("mem: unique index %s.%s conflicts with record %d", table, idx.name, otherID)
+				return fmt.Errorf("mem: unique index %s.%s conflicts with record %d: %w", table, idx.name, otherID, driver.ErrUniqueConflict)
 			}
 		}
 	}

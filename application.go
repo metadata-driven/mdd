@@ -130,7 +130,7 @@ func (a *Application[C]) Execute(c context.Context, fn func(*C)) error {
 // A nil request uses context.Background. A nil writer uses os.Stdout.
 // The context's inherited logger has a trigger="http" attribute.
 // Responses are written as HandleHTTP runs.
-// If an error occurs before the response starts, an HTTP writer receives a 500 response.
+// If an error occurs before the response starts, an HTTP writer receives its HTTP status.
 func (a *Application[C]) HandleHTTP(w io.Writer, r *http.Request) error {
 	var base *Context
 	var err error
@@ -142,7 +142,8 @@ func (a *Application[C]) HandleHTTP(w io.Writer, r *http.Request) error {
 		err = fmt.Errorf("mdd: context %T must implement HandleHTTP()", (*C)(nil))
 	}
 	if rw, ok := w.(http.ResponseWriter); err != nil && ok && (base == nil || !base.responseStarted) {
-		http.Error(rw, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		status := HTTPStatusCode(err)
+		http.Error(rw, http.StatusText(status), status)
 	}
 	return err
 }
