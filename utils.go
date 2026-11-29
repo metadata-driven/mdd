@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
-	"log"
 	"reflect"
 	"strconv"
 	"time"
@@ -60,24 +59,6 @@ func mapSeq[T1, T2 any](seq iter.Seq[T1], fn func(T1) T2) iter.Seq[T2] {
 			}
 		}
 	}
-}
-
-type logWriter struct {
-	logger *log.Logger
-}
-
-func (w logWriter) Write(p []byte) (int, error) {
-	if err := w.logger.Output(4, string(p)); err != nil {
-		return 0, err
-	}
-	return len(p), nil
-}
-
-func withLogPrefix(logger *log.Logger, prefix string) *log.Logger {
-	if prefix == "" {
-		return logger
-	}
-	return log.New(logWriter{logger: logger}, "["+prefix+"] ", 0)
 }
 
 func convertPrimitive[T any](value any, name string) (result T, ok bool) {

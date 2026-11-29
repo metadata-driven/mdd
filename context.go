@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"mime"
 	"net/http"
 	"os"
@@ -28,14 +28,14 @@ type Context struct {
 	parsedFormRequest *http.Request
 	responseStarted   bool
 
-	self          any
-	app           *application
-	schema        *schema
-	logger        *log.Logger
-	logBase       *log.Logger
-	timeoutParent context.Context
-	timeoutCancel context.CancelFunc
-	txStarted     bool
+	self            any
+	app             *application
+	schema          *schema
+	logger          *slog.Logger
+	inheritedLogger *slog.Logger
+	timeoutParent   context.Context
+	timeoutCancel   context.CancelFunc
+	txStarted       bool
 
 	objects map[objectKey]*object
 	txs     map[*driver.Database]driver.Transaction
@@ -70,49 +70,21 @@ func (ctx *Context) Meta() meta.Config {
 	return ctx.schema.config
 }
 
-// Logger returns the context's logger.
-func (ctx *Context) Logger() *log.Logger {
+// Logger returns the context's logger, defaulting to the inherited logger.
+func (ctx *Context) Logger() *slog.Logger {
 	if ctx.logger != nil {
 		return ctx.logger
 	}
-	if ctx.app != nil {
-		return ctx.app.Logger()
+	if ctx.inheritedLogger != nil {
+		return ctx.inheritedLogger
 	}
-	return log.Default()
+	return slog.Default()
 }
 
-// SetLogger configures the logger for this context. A nil logger selects the
-// application logger. A nonempty prefix is added as [prefix].
-func (ctx *Context) SetLogger(logger *log.Logger, prefix string) {
-	if logger == nil {
-		if ctx.app != nil {
-			logger = ctx.app.Logger()
-		} else {
-			logger = log.Default()
-		}
-	}
-	ctx.logBase = logger
-	ctx.logger = withLogPrefix(logger, prefix)
-}
-
-// SetLogPrefix sets the context logger's prefix as [prefix]. An empty prefix
-// removes the context prefix.
-func (ctx *Context) SetLogPrefix(prefix string) {
-	base := ctx.logBase
-	if base == nil {
-		base = ctx.Logger()
-	}
-	ctx.SetLogger(base, prefix)
-}
-
-// Log writes a message to the context logger.
-func (ctx *Context) Log(values ...any) {
-	ctx.Logger().Print(values...)
-}
-
-// Logf writes a formatted message to the context logger.
-func (ctx *Context) Logf(format string, values ...any) {
-	ctx.Logger().Printf(format, values...)
+// SetLogger configures the logger for this context. A nil logger restores the
+// inherited logger.
+func (ctx *Context) SetLogger(logger *slog.Logger) {
+	ctx.logger = logger
 }
 
 // SetTimeout sets a timeout for this execution. It must be called before any
@@ -134,20 +106,16 @@ func (ctx *Context) contextCore() *Context {
 	return ctx
 }
 
-func (ctx *Context) initContext(c context.Context, self any, app *application, w io.Writer, r *http.Request) {
-	if r != nil {
-		c = r.Context()
-	}
-	if c == nil {
-		c = context.Background()
-	}
+func (ctx *Context) initContext(c context.Context, self any, app *application, w io.Writer, r *http.Request, trigger string) {
 	ctx.Context = c
 	ctx.SetWriter(w)
 	ctx.Request = r
 	ctx.self = self
 	ctx.app = app
-	ctx.logBase = app.Logger()
-	ctx.logger = ctx.logBase
+	ctx.inheritedLogger = app.Logger()
+	if trigger != "" {
+		ctx.inheritedLogger = ctx.inheritedLogger.With("trigger", trigger)
+	}
 	ctx.schema = app.schema
 	ctx.objects = make(map[objectKey]*object)
 	ctx.txs = make(map[*driver.Database]driver.Transaction)

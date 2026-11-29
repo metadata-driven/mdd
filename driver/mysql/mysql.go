@@ -4,11 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/url"
 	"strings"
 
-	"github.com/goldic/js"
 	"github.com/metadata-driven/mdd/driver"
 )
 
@@ -21,8 +20,9 @@ type Connection struct {
 
 var _ = driver.Register(newConnection, "mysql")
 
-// SQLTracer receives SQL statements when non-nil.
-var SQLTracer *log.Logger
+// SQLTracer logs SQL statements at the Debug level when non-nil.
+// Configure it before using the driver.
+var SQLTracer *slog.Logger
 
 func newConnection(scheme *driver.Database) (driver.Connection, error) {
 	c := &Connection{
@@ -94,7 +94,7 @@ func (c *Connection) Rebase() (err error) {
 		}
 		for _, col := range tab.Columns {
 			if col.Name == "" {
-				log.Printf("mysql> WARNING: empty column name for %s (%s)", tab.Name, js.IndentEncode(col))
+				slog.Warn("mysql: skipping column with empty name", "table", tab.Name, "column", col)
 				continue
 			}
 			if dbCol := dbCols[col.Name]; dbCol == nil {

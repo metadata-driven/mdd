@@ -223,7 +223,8 @@ package main
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
+	"os"
 
 	"example.com/shop/models"
 
@@ -233,7 +234,8 @@ import (
 func main() {
 	app, err := mdd.NewApp[models.App](models.Meta)
 	if err != nil {
-		log.Fatal(err)
+		slog.Error("open application", "err", err)
+		os.Exit(1)
 	}
 	defer app.Close()
 
@@ -249,7 +251,8 @@ func main() {
 		fmt.Println(alice.Orders().Count())               // 1
 	})
 	if err != nil {
-		log.Fatal(err)
+		slog.Error("run transaction", "err", err)
+		os.Exit(1)
 	}
 }
 ```
@@ -351,7 +354,7 @@ For example, add this method to **`models/context.go`**:
 
 ```go
 func (ctx *Context) OnInit() {
-	ctx.Log("transaction started")
+	ctx.Logger().InfoContext(ctx, "transaction started")
 }
 ```
 
@@ -359,15 +362,18 @@ Add the following methods to **`models/user.go`** alongside `OnCommit`:
 
 ```go
 func (u *User) OnNew() {
-	u.Context().Logf("new user ID: %d", u.ID())
+	ctx := u.Context()
+	ctx.Logger().InfoContext(ctx, "new user", "user_id", u.ID())
 }
 
 func (u *User) OnDelete() {
-	u.Context().Logf("deleted user ID: %d", u.ID())
+	ctx := u.Context()
+	ctx.Logger().InfoContext(ctx, "deleted user", "user_id", u.ID())
 }
 
 func (u *User) OnAfterCommit() {
-	u.Context().Logf("committed user ID: %d", u.ID())
+	ctx := u.Context()
+	ctx.Logger().InfoContext(ctx, "committed user", "user_id", u.ID())
 }
 ```
 
@@ -399,7 +405,7 @@ go func() {
 	defer close(done)
 	app.Cron(cronCtx, time.Minute, func(ctx *models.Context) {
 		ctx.SetTimeout(15 * time.Second)
-		ctx.Log("processing orders")
+		ctx.Logger().InfoContext(ctx, "processing orders")
 		// Process orders in this transaction.
 	})
 }()
@@ -409,7 +415,7 @@ cancel()
 <-done
 ```
 
-Each run uses a new context and transaction, with the log prefix `[cron]`. Runs start at boundaries measured from the Unix epoch, never overlap, and skip boundaries missed during a run. A failed run is logged and later runs continue. Cancellation while waiting is checked at least every 15 seconds; a running callback must cooperate with cancellation. `SetTimeout` must be called before opening a driver transaction.
+Each run uses a new context and transaction. Its inherited logger has a `trigger="cron"` attribute. Runs start at boundaries measured from the Unix epoch, never overlap, and skip boundaries missed during a run. A failed run is logged and later runs continue. Cancellation while waiting is checked at least every 15 seconds; a running callback must cooperate with cancellation. `SetTimeout` must be called before opening a driver transaction.
 
 ## Storage
 

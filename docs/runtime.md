@@ -296,7 +296,7 @@ lacks this method. It sets `ctx.Request` to `r`, uses `w` for output, and uses
 func (ctx *Context) HandleHTTP() {
     name := ctx.FormValue("name")
     if err := ctx.WriteText("Hello, " + name); err != nil {
-        ctx.Logf("write response: %v", err)
+        ctx.Logger().ErrorContext(ctx, "write response failed", "err", err)
     }
 }
 ```
@@ -338,28 +338,28 @@ earlier deadline still applies. Setting a timeout after opening a transaction
 panics. MDD checks cancellation during database operations and before commit;
 application code must cooperate with cancellation during its own work.
 
-Applications use Go's standard logger by default. Configure the logger before
-creating contexts, or override it for an individual context:
+Applications use `slog.Default()` by default. Pass a `*slog.Logger` to
+`app.SetLogger` to choose the handler, format, and minimum level.
 
 ```go
-app.SetLogger(logger, "app")
+logger := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("app", "shop")
+app.SetLogger(logger)
 err := app.Execute(nil, func(ctx *Context) {
-    ctx.SetLogPrefix("request")
-    ctx.Log("processing request")
-    ctx.Logf("user ID: %d", userID)
+    ctx.Logger().InfoContext(ctx, "processing request", "user_id", userID)
 })
 ```
 
-`Logger()` exposes the configured `*log.Logger`. A nil logger passed to the
-application selects the standard logger; a nil context logger selects the
-application logger. MDD wraps each nonempty prefix in square brackets and adds
-a space after it. The example prints `[app] [request] processing request` after
-any timestamp or other fields emitted by the supplied logger.
-Each context inherits the application logger. `app.HandleHTTP` adds the `[http]`
-prefix, and `app.Cron` adds `[cron]`. Both set the prefix before `OnInit()`.
-`ctx.SetLogPrefix` sets or replaces the context prefix, and `ctx.SetLogger` can
-replace its logger. An empty prefix removes the context prefix. Errors from
-`Open`, `Close`, and transaction execution are written to the appropriate logger.
+Each context inherits the application logger when it starts. `app.HandleHTTP`
+adds `trigger="http"` and `app.Cron` adds `trigger="cron"` before `OnInit()`.
+Use `ctx.SetLogger` to replace the logger for one context. To add fields while
+keeping its existing attributes, use `ctx.SetLogger(ctx.Logger().With("user_id", userID))`.
+Passing nil to `ctx.SetLogger` restores the inherited logger. Passing nil to
+`app.SetLogger` restores `slog.Default()` for new contexts. Errors from `Open`,
+`Close`, and transaction execution are logged at `Error` with an `err` attribute.
+
+To enable MySQL statement tracing, set `mysql.SQLTracer` to a `*slog.Logger`
+with `Debug` enabled before using the driver. Statements are logged in the `sql`
+attribute.
 
 `ctx.App()` returns the original `*App`. The underlying transaction and
 application links are internal to `mdd`.

@@ -572,8 +572,8 @@ func (t *transaction) FetchSQL(statement string, args []any, fn func(uint64) err
 }
 
 func (t *transaction) traceSQL(q string) string {
-	if SQLTracer != nil {
-		SQLTracer.Printf("mysql> %s;", q)
+	if tracer := SQLTracer; tracer != nil {
+		tracer.DebugContext(t.ctx, "mysql: SQL statement", "sql", q)
 	}
 	return q
 }
