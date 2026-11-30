@@ -51,14 +51,8 @@ type Context struct {
 	constant      bool
 }
 
-type objectKey struct {
-	tab *metaTable
-	id  uint64 // object id
-}
-
-type afterCommitHook interface {
-	OnAfterCommit()
-	UID() string
+type webContext interface {
+	HandleHTTP()
 }
 
 // MDDApp returns the application that owns the context.

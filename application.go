@@ -33,10 +33,6 @@ var runtimeContext scope.Var[*Context]
 
 func (a *application) applicationCore() *application { return a }
 
-type webContext interface {
-	HandleHTTP()
-}
-
 // Logger returns the application's logger, defaulting to slog.Default().
 func (a *application) Logger() *slog.Logger {
 	if logger := a.logger.Load(); logger != nil {
@@ -151,7 +147,13 @@ func (a *Application[C]) HandleHTTP(w io.Writer, r *http.Request) error {
 	return err
 }
 
-func (a *Application[C]) execute(c context.Context, w io.Writer, r *http.Request, trigger string, fn func(*C)) (base *Context, err error) {
+func (a *Application[C]) execute(
+	c context.Context,
+	w io.Writer,
+	r *http.Request,
+	trigger string,
+	fn func(*C),
+) (base *Context, err error) {
 	if r != nil {
 		c = r.Context()
 	}

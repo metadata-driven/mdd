@@ -38,6 +38,16 @@ type Object interface {
 	getValue(string) (any, *metaAttribute, *Context)
 }
 
+type objectKey struct {
+	tab *metaTable
+	id  uint64 // object id
+}
+
+type afterCommitHook interface {
+	OnAfterCommit()
+	UID() string
+}
+
 type objectValue interface {
 	objectCore() *object
 }
