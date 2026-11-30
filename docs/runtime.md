@@ -167,6 +167,18 @@ decoded values in memory. No collection
 index is implied. Callers constructing driver queries directly should supply
 normalized values; drivers determine their supported operators and values.
 
+`object.Attr(name)` returns an `*mdd.Attribute` bound to the object, or nil if
+the name is unknown. `object.Attrs()` returns all attributes in metadata order.
+`attr.Meta()` returns the definition. `attr.Value()` and `attr.SetValue(value)`
+follow `object.Get(name)` and `object.Set(name, value)`, including the raw IDs
+returned when reading references. Use `attr.ObjectSet()` for a `set<T>`
+attribute. Like the object, a bound attribute follows its transaction lifetime.
+
+`attr.UID()` combines the canonical model path, record ID, and attribute
+name, for example `user-3-name`. Use `ctx.AttrByUID(uid)` to resolve the UID
+inside an execution context. `attr.Writable()` reports whether the field has
+mutable storage. IDs, set attributes, and predefined records are read-only.
+
 `object.NewAttrSet(name)` builds an `*mdd.ObjectSet` from the attribute's
 metadata query in the object's transaction context. `mdd.AttrSet[T](object, name)`
 builds a typed set in the same context.

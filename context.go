@@ -12,6 +12,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/metadata-driven/mdd/driver"
@@ -444,6 +446,29 @@ func (ctx *Context) newObject(tab *metaTable, id uint64) *object {
 		ctx.objects[objectKey{tab, id}] = obj
 	}
 	return obj
+}
+
+// AttrByUID finds an attribute on an existing record in this context.
+// It returns nil for invalid UIDs, missing records, or unknown attributes.
+func (ctx *Context) AttrByUID(uid string) *Attribute {
+	modelPath, tail, ok := strings.Cut(uid, "-")
+	if ctx == nil || !ok {
+		return nil
+	}
+	idText, name, ok := strings.Cut(tail, "-")
+	id, err := strconv.ParseUint(idText, 10, 64)
+	if !ok || err != nil || id == 0 || strconv.FormatUint(id, 10) != idText || name == "" {
+		return nil
+	}
+	model := ctx.Meta().LookupModel(modelPath)
+	if model == nil || model.Path() != modelPath || model.SetName() == "" {
+		return nil
+	}
+	obj := ctx.NewSet(model.SetName()).Get(id)
+	if attr := obj.Attr(name); attr != nil && !obj.Deleted() {
+		return attr
+	}
+	return nil
 }
 
 func (ctx *Context) enumItem(enum meta.Enum, id uint64) EnumItem {

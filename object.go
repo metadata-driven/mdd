@@ -27,6 +27,8 @@ type Object interface {
 	Is(values ...any) bool
 	IsNew() bool
 	Deleted() bool
+	Attr(name string) *Attribute
+	Attrs() []*Attribute
 	Get(attr string) any
 	Set(attr string, v any)
 	NewAttrSet(name string) *ObjectSet
@@ -272,6 +274,31 @@ func (o *object) Meta() meta.Model {
 		return o.item.Parent().(meta.Model)
 	}
 	return nil
+}
+
+// Attr returns the named attribute, or nil when it is absent.
+func (o *object) Attr(name string) *Attribute {
+	if o == nil || o.tab == nil {
+		return nil
+	}
+	attr := o.tab.Attrs[name]
+	if attr == nil {
+		return nil
+	}
+	return &Attribute{owner: o, meta: attr.Attribute}
+}
+
+// Attrs returns the object's attributes in metadata order.
+func (o *object) Attrs() []*Attribute {
+	if o == nil || o.tab == nil {
+		return nil
+	}
+	metaAttrs := o.tab.Model.Attrs()
+	attrs := make([]*Attribute, len(metaAttrs))
+	for i, metaAttr := range metaAttrs {
+		attrs[i] = &Attribute{owner: o, meta: metaAttr}
+	}
+	return attrs
 }
 
 // Delete removes this object without changing references to it.
