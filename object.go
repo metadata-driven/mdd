@@ -138,7 +138,7 @@ func (o *object) MDDContext() *Context {
 		return o.ctx
 	}
 	if o.tab != nil {
-		if ctx := getRuntimeContext(); ctx != nil && ctx.schema == o.ctx.schema {
+		if ctx := runtimeContext.Value(); ctx != nil && ctx.schema == o.ctx.schema {
 			return ctx
 		}
 	}

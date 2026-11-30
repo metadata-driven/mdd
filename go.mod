@@ -15,6 +15,7 @@ require (
 )
 
 require (
+	github.com/goldic/scope v0.2.1-0.20261130094820-65b1ed56e6a8
 	github.com/goldic/xtpl v0.0.0-20261112202925-68d764926c37
 	gopkg.in/yaml.v3 v3.0.1
 )

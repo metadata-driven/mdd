@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/goldic/scope"
 	"github.com/metadata-driven/mdd/driver"
 	"github.com/metadata-driven/mdd/meta"
 )
@@ -27,6 +28,8 @@ type application struct {
 	connMu sync.Mutex
 	conn   map[*driver.Database]driver.Connection
 }
+
+var runtimeContext scope.Var[*Context]
 
 func (a *application) applicationCore() *application { return a }
 
@@ -178,7 +181,7 @@ func (a *Application[C]) execute(c context.Context, w io.Writer, r *http.Request
 	core.initContext(c, ctx, &a.application, w, r, trigger)
 	base = core
 	check(base.Err())
-	execMDDContext(core, func() {
+	runtimeContext.With(core, func() {
 		if hook, ok := any(ctx).(interface{ OnInit() }); ok {
 			hook.OnInit()
 		}
