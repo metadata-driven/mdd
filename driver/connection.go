@@ -46,10 +46,14 @@ type Transaction interface {
 	// Delete removes a record. Deleting a missing record succeeds.
 	Delete(table string, id uint64) error
 
+	// Fetch delivers the main record ID and field values in Query.Fields order.
+	// Values use the types described by DataType. A missing joined record supplies
+	// nil for its fields. With no fields, data is nil.
+	// Non-empty file values must be read within this transaction.
 	// Fetch stops successfully on ErrBreak and returns the offset of the last delivered record.
 	// Other callback errors are returned to the caller.
 	// Treat the query and its values as read-only for the duration of the call.
-	Fetch(*Query, func(id uint64) error) (nextOffset string, err error)
+	Fetch(*Query, func(id uint64, data []any) error) (nextOffset string, err error)
 }
 
 // SQLTransaction supports SQLFilters in Fetch and native statements in FetchSQL.

@@ -230,7 +230,7 @@ func (t *transaction) Increment(table string, id uint64, values driver.DataObjec
 	return nil
 }
 
-func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, error) {
+func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (string, error) {
 	if q == nil || fn == nil {
 		return "", fmt.Errorf("mem: query and callback are required")
 	}
@@ -252,29 +252,24 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, err
 	if len(order) == 0 && index != nil {
 		order = make([]driver.QueryOrder, len(index.Columns))
 		for i, name := range index.Columns {
-			order[i] = driver.QueryOrder{Column: name}
+			order[i] = driver.QueryOrder{QueryField: driver.QueryField{Column: name}}
 		}
 	}
-	type columnKey struct {
-		source string
-		name   string
-	}
-	columns := make(map[columnKey]query.Column)
-	resolveColumn := func(source, name string) (query.Column, error) {
-		key := columnKey{source, name}
-		if col, ok := columns[key]; ok {
+	columns := make(map[driver.QueryField]query.Column)
+	resolveColumn := func(field driver.QueryField) (query.Column, error) {
+		if col, ok := columns[field]; ok {
 			return col, nil
 		}
-		col, err := plan.Column(source, name)
+		col, err := plan.Column(field)
 		if err != nil {
 			return query.Column{}, fmt.Errorf("mem: %w", err)
 		}
-		columns[key] = col
+		columns[field] = col
 		return col, nil
 	}
 	orderColumns := make([]query.Column, len(order))
 	for i, item := range order {
-		col, e := resolveColumn(item.Source, item.Column)
+		col, e := resolveColumn(item.QueryField)
 		if e != nil {
 			return "", e
 		}
@@ -294,7 +289,7 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, err
 		if op == "" {
 			op = driver.OpEqual
 		}
-		col, e := resolveColumn(f.Source, f.Column)
+		col, e := resolveColumn(f.QueryField)
 		if e != nil {
 			return "", e
 		}
@@ -517,8 +512,24 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, err
 		if err = t.check(); err != nil {
 			return "", err
 		}
+		var data []any
+		if len(plan.Fields) > 0 {
+			data = make([]any, len(plan.Fields))
+			for i, field := range plan.Fields {
+				v, err := value(id, field)
+				if err != nil {
+					return "", err
+				}
+				if v != nil {
+					data[i], err = readColumn(plan.Sources[field.Source].Table.Name, field.Column, clone(v))
+					if err != nil {
+						return "", err
+					}
+				}
+			}
+		}
 		last = id
-		if err = fn(id); err != nil {
+		if err = fn(id, data); err != nil {
 			if driver.IsBreak(err) {
 				return strconv.FormatUint(last, 10), nil
 			}

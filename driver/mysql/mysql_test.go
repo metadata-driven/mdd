@@ -225,11 +225,11 @@ func TestTransaction_Fetch(t *testing.T) {
 			Table: tab,
 			Limit: 10,
 		}
-		q.Filters = append(q.Filters, driver.QueryFilter{Column: "age", Op: "=", Values: []any{16}})
+		q.Filters = append(q.Filters, driver.QueryFilter{QueryField: driver.QueryField{Column: "age"}, Op: "=", Values: []any{16}})
 
 		//----- query-1
 		res := make([]uint64, 0)
-		q.Offset, err = tx.Fetch(q, func(id uint64) error {
+		q.Offset, err = tx.Fetch(q, func(id uint64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
@@ -238,7 +238,7 @@ func TestTransaction_Fetch(t *testing.T) {
 
 		//----- query-2
 		res = make([]uint64, 0)
-		q.Offset, err = tx.Fetch(q, func(id uint64) error {
+		q.Offset, err = tx.Fetch(q, func(id uint64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
@@ -251,14 +251,14 @@ func TestTransaction_Fetch(t *testing.T) {
 	err = conn.exec(func(tx driver.Transaction) {
 		q := &driver.Query{
 			Table: tab,
-			Order: []driver.QueryOrder{{Column: "id", Desc: true}},
+			Order: []driver.QueryOrder{{QueryField: driver.QueryField{Column: "id"}, Desc: true}},
 			Limit: 10,
 		}
-		q.Filters = append(q.Filters, driver.QueryFilter{Column: "age", Op: "=", Values: []any{16}})
+		q.Filters = append(q.Filters, driver.QueryFilter{QueryField: driver.QueryField{Column: "age"}, Op: "=", Values: []any{16}})
 
 		//----- query-1
 		res := make([]uint64, 0)
-		q.Offset, err = tx.Fetch(q, func(id uint64) error {
+		q.Offset, err = tx.Fetch(q, func(id uint64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
@@ -267,7 +267,7 @@ func TestTransaction_Fetch(t *testing.T) {
 
 		//----- query-2
 		res = make([]uint64, 0)
-		q.Offset, err = tx.Fetch(q, func(id uint64) error {
+		q.Offset, err = tx.Fetch(q, func(id uint64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
@@ -292,7 +292,7 @@ func TestTransaction_FetchInterrupt(t *testing.T) {
 		q := &driver.Query{Table: tab}
 		var ids []uint64
 		var fetchErr error
-		q.Offset, fetchErr = tx.Fetch(q, func(id uint64) error {
+		q.Offset, fetchErr = tx.Fetch(q, func(id uint64, _ []any) error {
 			ids = append(ids, id)
 			if len(ids) == 2 {
 				return fmt.Errorf("stop: %w", driver.ErrBreak)
@@ -304,7 +304,7 @@ func TestTransaction_FetchInterrupt(t *testing.T) {
 		assertEqual(t, q.Offset, "2")
 
 		ids = nil
-		_, fetchErr = tx.Fetch(q, func(id uint64) error {
+		_, fetchErr = tx.Fetch(q, func(id uint64, _ []any) error {
 			ids = append(ids, id)
 			return nil
 		})
@@ -313,7 +313,7 @@ func TestTransaction_FetchInterrupt(t *testing.T) {
 
 		callbackErr := errors.New("callback error")
 		ids = nil
-		_, fetchErr = tx.Fetch(&driver.Query{Table: tab}, func(id uint64) error {
+		_, fetchErr = tx.Fetch(&driver.Query{Table: tab}, func(id uint64, _ []any) error {
 			ids = append(ids, id)
 			return callbackErr
 		})

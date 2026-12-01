@@ -106,6 +106,63 @@ func (t *transaction) readFile(table string, id uint64, field string) (io.ReadCl
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
+func fileSize(column string) string {
+	return "LENGTH(" + column + ")"
+}
+
+func (t *transaction) readColumn(table string, col *driver.Column, value any) (any, error) {
+	if value == nil {
+		return nil, nil
+	}
+	switch col.Type {
+	case driver.TypeID, driver.TypeFile:
+		var v sql.Null[uint64]
+		if err := v.Scan(value); err != nil {
+			return nil, err
+		}
+		if col.Type == driver.TypeFile {
+			return t.getFile(table, v.V, col.Name), nil
+		}
+		return v.V, nil
+	case driver.TypeBoolean:
+		var v sql.NullBool
+		err := v.Scan(value)
+		return v.Bool, err
+	case driver.TypeInteger:
+		var v sql.NullInt64
+		err := v.Scan(value)
+		return v.Int64, err
+	case driver.TypeDatetime:
+		var v sql.NullTime
+		err := v.Scan(value)
+		return v.Time, err
+	case driver.TypeBinary, driver.TypeJSON:
+		data, ok := value.([]byte)
+		if !ok {
+			var v sql.Null[[]byte]
+			if err := v.Scan(value); err != nil {
+				return nil, err
+			}
+			data = v.V
+		}
+		if col.Type == driver.TypeJSON {
+			decoded, err := decodeJSON(data)
+			if err != nil {
+				return nil, fmt.Errorf("mysql> invalid JSON in %s.%s: %w", table, col.Name, err)
+			}
+			return decoded, nil
+		}
+		if len(data) == 0 {
+			return nil, nil
+		}
+		return data, nil
+	default:
+		var v sql.NullString
+		err := v.Scan(value)
+		return v.String, err
+	}
+}
+
 func (t *transaction) Get(entity string, id uint64) (obj driver.DataObject, err error) {
 	objects, err := t.MultiGet(entity, []uint64{id})
 	if err != nil {
@@ -130,31 +187,18 @@ func (t *transaction) MultiGet(entity string, ids []uint64) (objs []driver.DataO
 	// todo: cache q,cc by entity
 	cc := table.Columns
 	q := bytes.NewBufferString("SELECT id")
-	pp := make([]any, len(cc))
+	values := make([]any, len(cc))
+	var id uint64
+	scanArgs := make([]any, 1+len(cc))
+	scanArgs[0] = &id
 	for i, col := range cc {
 		q.WriteByte(',')
+		column := escName(col.Name)
 		if col.Type == driver.TypeFile {
-			q.WriteString("LENGTH(" + escName(col.Name) + ")")
-		} else {
-			q.WriteString(escName(col.Name))
+			column = sqlquery.FileID("id", fileSize(column))
 		}
-		switch col.Type {
-		case driver.TypeID:
-			pp[i] = new(uint64)
-		case driver.TypeBoolean:
-			pp[i] = new(bool)
-		case driver.TypeInteger:
-			pp[i] = new(int64)
-		case driver.TypeDatetime:
-			pp[i] = new(time.Time)
-		case driver.TypeFile:
-			pp[i] = new(int64)
-		case driver.TypeBinary, driver.TypeJSON:
-			pp[i] = new([]byte)
-		default:
-			sNil := new(string)
-			pp[i] = &sNil
-		}
+		q.WriteString(column)
+		scanArgs[i+1] = &values[i]
 	}
 	q.WriteString(" FROM ")
 	q.WriteString(escName(entity))
@@ -174,53 +218,17 @@ func (t *transaction) MultiGet(entity string, ids []uint64) (objs []driver.DataO
 	defer rows.Close()
 
 	objs = make([]driver.DataObject, 0, len(ids))
-	var id uint64
-	scanArgs := append([]any{&id}, pp...)
 	for rows.Next() {
 		if err = rows.Scan(scanArgs...); err != nil {
 			return
 		}
 		obj := make(driver.DataObject, len(cc))
 		for i, col := range cc {
-			switch col.Type {
-			case driver.TypeID:
-				obj[col.Name] = *(pp[i].(*uint64))
-			case driver.TypeBoolean:
-				obj[col.Name] = *(pp[i].(*bool))
-			case driver.TypeInteger:
-				obj[col.Name] = *(pp[i].(*int64))
-			case driver.TypeFile:
-				if size := *(pp[i].(*int64)); size > 0 {
-					obj[col.Name] = t.getFile(entity, id, col.Name)
-				} else {
-					obj[col.Name] = nil
-				}
-			case driver.TypeBinary:
-				data := *(pp[i].(*[]byte))
-				if len(data) > 0 {
-					obj[col.Name] = bytes.Clone(data)
-				} else {
-					obj[col.Name] = nil
-				}
-			case driver.TypeJSON:
-				if data := *(pp[i].(*[]byte)); data != nil {
-					value, decodeErr := decodeJSON(data)
-					if decodeErr != nil {
-						return nil, fmt.Errorf("mysql> invalid JSON in %s.%s: %w", entity, col.Name, decodeErr)
-					}
-					obj[col.Name] = value
-				} else {
-					obj[col.Name] = nil
-				}
-			case driver.TypeDatetime:
-				obj[col.Name] = *(pp[i].(*time.Time))
-			default:
-				if p := *(pp[i].(**string)); p == nil {
-					obj[col.Name] = nil
-				} else {
-					obj[col.Name] = *p
-				}
+			value, err := t.readColumn(entity, col, values[i])
+			if err != nil {
+				return nil, err
 			}
+			obj[col.Name] = value
 		}
 		objs = append(objs, obj)
 	}
@@ -352,7 +360,7 @@ func (t *transaction) Delete(entity string, id uint64) (err error) {
 	return
 }
 
-func (t *transaction) Fetch(query *driver.Query, fn func(id uint64) error) (nextOffset string, err error) {
+func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) error) (nextOffset string, err error) {
 	if query == nil || fn == nil {
 		return "", fmt.Errorf("mysql: query and callback are required")
 	}
@@ -368,13 +376,13 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64) error) (next
 	}
 	idx := plan.Index
 	from := sqlquery.From(plan, escName)
-	idColumn, _ := plan.Column("", "id")
+	idField := driver.QueryField{Column: "id"}
+	idColumn, _ := plan.Column(idField)
 	idSQL := sqlquery.Column(idColumn, escName)
 	var where []string
 	var args []any
 	for _, f := range query.Filters {
-		name := f.Column
-		col, err := plan.Column(f.Source, name)
+		col, err := plan.Column(f.QueryField)
 		if err != nil {
 			return "", fmt.Errorf("mysql: %w", err)
 		}
@@ -454,16 +462,16 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64) error) (next
 	order := append([]driver.QueryOrder(nil), query.Order...)
 	if len(order) == 0 && idx != nil {
 		for _, name := range idx.Columns {
-			order = append(order, driver.QueryOrder{Column: name})
+			order = append(order, driver.QueryOrder{QueryField: driver.QueryField{Column: name}})
 		}
 	}
-	if len(order) == 0 || order[len(order)-1].Source != "" || order[len(order)-1].Column != "id" {
+	if len(order) == 0 || order[len(order)-1].QueryField != idField {
 		desc := len(order) > 0 && order[len(order)-1].Desc
-		order = append(order, driver.QueryOrder{Column: "id", Desc: desc})
+		order = append(order, driver.QueryOrder{QueryField: idField, Desc: desc})
 	}
 	orderSQL := make([]string, len(order))
 	for i, item := range order {
-		col, err := plan.Column(item.Source, item.Column)
+		col, err := plan.Column(item.QueryField)
 		if err != nil {
 			return "", fmt.Errorf("mysql: %w", err)
 		}
@@ -505,7 +513,8 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64) error) (next
 		}
 		where = append(where, "("+strings.Join(alternatives, " OR ")+")")
 	}
-	b := bytes.NewBufferString("SELECT " + idSQL + " FROM ")
+	selectColumns := append([]string{idSQL}, sqlquery.SelectFields(plan, escName, fileSize)...)
+	b := bytes.NewBufferString("SELECT " + strings.Join(selectColumns, ",") + " FROM ")
 	b.WriteString(from)
 	if len(where) != 0 {
 		b.WriteString(" WHERE ")
@@ -526,24 +535,15 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64) error) (next
 		args = append(args, query.Limit)
 	}
 
-	var ids []uint64
-	if err := t.FetchSQL(b.String(), args, func(id uint64) error {
-		ids = append(ids, id)
-		return nil
-	}); err != nil {
+	rows, err := t.dbTx.QueryContext(t.ctx, t.traceSQL(b.String()), args...)
+	if err != nil {
 		return "", err
 	}
-	last := offsetID
-	for _, id := range ids {
-		last = id
-		if err := fn(id); err != nil {
-			if driver.IsBreak(err) {
-				break
-			}
-			return "", err
-		}
+	result, err := sqlquery.ReadRows(rows, plan)
+	if err != nil {
+		return "", err
 	}
-	return strconv.FormatUint(last, 10), nil
+	return result.Deliver(offsetID, t.readColumn, fn)
 }
 
 // ExecSQL executes a native statement in the current transaction.

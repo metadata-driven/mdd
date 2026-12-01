@@ -43,7 +43,7 @@ func CollectionFilters(t *testing.T, connection, table string) {
 		t.Helper()
 		q := &driver.Query{Table: table, Filters: filters}
 		var got []uint64
-		_, err := tx.Fetch(q, func(id uint64) error { got = append(got, id); return nil })
+		_, err := tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
 		if err != nil || !slices.Equal(got, want) {
 			t.Fatalf("got %v, %v; want %v", got, err, want)
 		}
@@ -75,22 +75,22 @@ func CollectionFilters(t *testing.T, connection, table string) {
 		{"any, single candidate", driver.OpContainsAny, []any{"quoted\"value"}, ids[:1]},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assertFilterIDs(t, []driver.QueryFilter{{Column: "items", Op: tc.op, Values: tc.values}}, tc.want)
+			assertFilterIDs(t, []driver.QueryFilter{{QueryField: driver.QueryField{Column: "items"}, Op: tc.op, Values: tc.values}}, tc.want)
 		})
 	}
 	t.Run("any with another filter", func(t *testing.T) {
 		assertFilterIDs(t, []driver.QueryFilter{
-			{Column: "items", Op: driver.OpContainsAny, Values: []any{"read", "bread"}},
-			{Column: "id", Op: driver.OpEqual, Values: []any{ids[1]}},
+			{QueryField: driver.QueryField{Column: "items"}, Op: driver.OpContainsAny, Values: []any{"read", "bread"}},
+			{QueryField: driver.QueryField{Column: "id"}, Op: driver.OpEqual, Values: []any{ids[1]}},
 		}, ids[1:2])
 	})
 	for _, filter := range []driver.QueryFilter{
-		{Column: "name", Op: driver.OpContainsAll, Values: []any{"read"}},
-		{Column: "name", Op: driver.OpContainsAny, Values: []any{"read"}},
-		{Column: "items", Op: driver.OpContainsAll},
-		{Column: "items", Op: driver.OpContainsAny},
+		{QueryField: driver.QueryField{Column: "name"}, Op: driver.OpContainsAll, Values: []any{"read"}},
+		{QueryField: driver.QueryField{Column: "name"}, Op: driver.OpContainsAny, Values: []any{"read"}},
+		{QueryField: driver.QueryField{Column: "items"}, Op: driver.OpContainsAll},
+		{QueryField: driver.QueryField{Column: "items"}, Op: driver.OpContainsAny},
 	} {
-		_, err := tx.Fetch(&driver.Query{Table: table, Filters: []driver.QueryFilter{filter}}, func(uint64) error { return nil })
+		_, err := tx.Fetch(&driver.Query{Table: table, Filters: []driver.QueryFilter{filter}}, func(_ uint64, _ []any) error { return nil })
 		if err == nil {
 			t.Errorf("expected error for %#v", filter)
 		}

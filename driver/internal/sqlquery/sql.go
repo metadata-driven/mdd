@@ -4,7 +4,8 @@ package sqlquery
 import (
 	"database/sql"
 	"errors"
-	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/metadata-driven/mdd/driver"
@@ -13,21 +14,104 @@ import (
 
 // Column qualifies a column with its generated source alias.
 func Column(c query.Column, quote func(string) string) string {
-	return quote(fmt.Sprintf("j%d", c.Source)) + "." + quote(c.Name)
+	return sourceAlias(c.Source, quote) + "." + quote(c.Name)
+}
+
+func sourceAlias(source int, quote func(string) string) string {
+	return quote("j" + strconv.Itoa(source))
 }
 
 // From builds the FROM clause and all left joins with generated aliases.
 // SQL filters use j0 as the stable alias for the primary table.
 func From(p *query.Plan, quote func(string) string) string {
 	var sql strings.Builder
-	sql.WriteString(quote(p.Sources[0].Table.Name) + " AS " + quote("j0"))
+	sql.WriteString(quote(p.Sources[0].Table.Name) + " AS " + sourceAlias(0, quote))
 	for i, source := range p.Sources[1:] {
-		alias := quote(fmt.Sprintf("j%d", i+1))
-		parent := quote(fmt.Sprintf("j%d", source.Parent))
+		alias := sourceAlias(i+1, quote)
+		parent := sourceAlias(source.Parent, quote)
 		sql.WriteString(" LEFT JOIN " + quote(source.Table.Name) + " AS " + alias)
 		sql.WriteString(" ON " + parent + "." + quote(source.Key) + "=" + alias + "." + quote("id"))
 	}
 	return sql.String()
+}
+
+// FileID selects the record ID for a non-empty file to support lazy reads.
+func FileID(id, size string) string {
+	return "CASE WHEN " + size + " > 0 THEN " + id + " END"
+}
+
+// SelectFields renders the selected columns in query order.
+func SelectFields(p *query.Plan, quote, fileSize func(string) string) []string {
+	columns := make([]string, len(p.Fields))
+	for i, field := range p.Fields {
+		expr := Column(field, quote)
+		if field.Type == driver.TypeFile {
+			expr = FileID(sourceAlias(field.Source, quote)+"."+quote("id"), fileSize(expr))
+		}
+		columns[i] = expr
+	}
+	return columns
+}
+
+// Result holds query rows with the underlying SQL rows closed.
+type Result struct {
+	plan *query.Plan
+	ids  []uint64
+	raw  [][]any
+}
+
+// ReadRows buffers the selected values so callbacks can use the transaction.
+func ReadRows(rows *sql.Rows, p *query.Plan) (*Result, error) {
+	defer rows.Close()
+	result := &Result{plan: p}
+	width := len(p.Fields)
+	var id uint64
+	values := make([]any, width)
+	dest := make([]any, 1+width)
+	dest[0] = &id
+	for i := range values {
+		dest[i+1] = &values[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		if id == 0 {
+			return nil, errors.New("SQL query returned a zero ID")
+		}
+		result.ids = append(result.ids, id)
+		if width != 0 {
+			result.raw = append(result.raw, slices.Clone(values))
+		}
+	}
+	return result, rows.Err()
+}
+
+// Deliver decodes columns and returns the offset of the last delivered row.
+func (r *Result) Deliver(offset uint64, decode func(string, *driver.Column, any) (any, error), fn func(uint64, []any) error) (string, error) {
+	last := offset
+	fields := r.plan.Fields
+	for i, id := range r.ids {
+		var data []any
+		if len(fields) > 0 {
+			data = r.raw[i]
+			for j, field := range fields {
+				value, err := decode(r.plan.Sources[field.Source].Table.Name, field.Column, data[j])
+				if err != nil {
+					return "", err
+				}
+				data[j] = value
+			}
+		}
+		last = id
+		if err := fn(id, data); err != nil {
+			if driver.IsBreak(err) {
+				break
+			}
+			return "", err
+		}
+	}
+	return strconv.FormatUint(last, 10), nil
 }
 
 // AppendSQLFilters adds parenthesized predicates in SQL binding order.

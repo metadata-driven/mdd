@@ -494,7 +494,7 @@ func (t *transaction) readFile(table string, id uint64, field string) (io.ReadCl
 	var data []byte
 	var size sql.NullInt64
 	column := quote(field)
-	err := t.tx.QueryRowContext(t.ctx, "SELECT "+column+",LENGTH(CAST("+column+" AS BLOB)) FROM "+quote(table)+" WHERE id=?", id).Scan(&data, &size)
+	err := t.tx.QueryRowContext(t.ctx, "SELECT "+column+","+fileSize(column)+" FROM "+quote(table)+" WHERE id=?", id).Scan(&data, &size)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -510,6 +510,50 @@ func (t *transaction) readFile(table string, id uint64, field string) (io.ReadCl
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
+func fileSize(column string) string {
+	return "LENGTH(CAST(" + column + " AS BLOB))"
+}
+
+func (t *transaction) readColumn(table string, col *driver.Column, value any) (any, error) {
+	if value == nil {
+		return nil, nil
+	}
+	switch col.Type {
+	case driver.TypeFile:
+		id := uint64(value.(int64))
+		return driver.NewFile(func() (io.ReadCloser, error) {
+			return t.readFile(table, id, col.Name)
+		}), nil
+	case driver.TypeBinary:
+		data, ok := value.([]byte)
+		if !ok {
+			return nil, fmt.Errorf("sqlite: invalid binary value in %s.%s: %T", table, col.Name, value)
+		}
+		if len(data) == 0 {
+			return nil, nil
+		}
+	case driver.TypeID:
+		return uint64(value.(int64)), nil
+	case driver.TypeBoolean:
+		return value.(int64) != 0, nil
+	case driver.TypeDecimal:
+		number, ok := value.(float64)
+		if !ok || math.IsNaN(number) || math.IsInf(number, 0) {
+			return nil, fmt.Errorf("sqlite: invalid real value in %s.%s: %v", table, col.Name, value)
+		}
+		return strconv.FormatFloat(number, 'f', col.Scale, 64), nil
+	case driver.TypeJSON:
+		text, ok := value.(string)
+		if !ok {
+			return nil, fmt.Errorf("sqlite: invalid text value in %s.%s: %T", table, col.Name, value)
+		}
+		return decodeJSON(text)
+	case driver.TypeDatetime:
+		return driver.Cast(value, driver.TypeDatetime, false), nil
+	}
+	return value, nil
+}
+
 func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 	tab, err := t.table(table)
 	if err != nil {
@@ -520,11 +564,11 @@ func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 	}
 	names := make([]string, 0, len(tab.Columns))
 	for _, c := range tab.Columns {
+		column := quote(c.Name)
 		if c.Type == driver.TypeFile {
-			names = append(names, "LENGTH(CAST("+quote(c.Name)+" AS BLOB))")
-		} else {
-			names = append(names, quote(c.Name))
+			column = sqlquery.FileID("id", fileSize(column))
 		}
+		names = append(names, column)
 	}
 	if len(names) == 0 {
 		names = append(names, "id")
@@ -543,48 +587,7 @@ func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 	}
 	out := driver.DataObject{}
 	for i, c := range tab.Columns {
-		v := vals[i]
-		if v == nil {
-			out[c.Name] = nil
-			continue
-		}
-		switch c.Type {
-		case driver.TypeFile:
-			if v.(int64) == 0 {
-				v = nil
-			} else {
-				field := c.Name
-				v = driver.NewFile(func() (io.ReadCloser, error) {
-					return t.readFile(table, id, field)
-				})
-			}
-		case driver.TypeBinary:
-			data, ok := v.([]byte)
-			if !ok {
-				return nil, fmt.Errorf("sqlite: invalid binary value in %s.%s: %T", table, c.Name, v)
-			}
-			if len(data) == 0 {
-				v = nil
-			}
-		case driver.TypeID:
-			v = uint64(v.(int64))
-		case driver.TypeBoolean:
-			v = v.(int64) != 0
-		case driver.TypeDecimal:
-			number, ok := v.(float64)
-			if !ok || math.IsNaN(number) || math.IsInf(number, 0) {
-				return nil, fmt.Errorf("sqlite: invalid real value in %s.%s: %v", table, c.Name, v)
-			}
-			v = strconv.FormatFloat(number, 'f', c.Scale, 64)
-		case driver.TypeJSON:
-			text, ok := v.(string)
-			if !ok {
-				return nil, fmt.Errorf("sqlite: invalid text value in %s.%s: %T", table, c.Name, v)
-			}
-			v, err = decodeJSON(text)
-		case driver.TypeDatetime:
-			v = driver.Cast(v, driver.TypeDatetime, false)
-		}
+		v, err := t.readColumn(table, c, vals[i])
 		if err != nil {
 			return nil, err
 		}
@@ -724,7 +727,7 @@ func (t *transaction) Delete(table string, id uint64) error {
 	return lockError(err)
 }
 
-func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, error) {
+func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (string, error) {
 	if q == nil || fn == nil {
 		return "", errors.New("sqlite: query and callback are required")
 	}
@@ -740,13 +743,13 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, err
 	}
 	idx := plan.Index
 	from := sqlquery.From(plan, quote)
-	idColumn, _ := plan.Column("", "id")
+	idField := driver.QueryField{Column: "id"}
+	idColumn, _ := plan.Column(idField)
 	idSQL := sqlquery.Column(idColumn, quote)
 	var where []string
 	var args []any
 	for _, f := range q.Filters {
-		name := f.Column
-		col, e := plan.Column(f.Source, name)
+		col, e := plan.Column(f.QueryField)
 		if e != nil {
 			return "", fmt.Errorf("sqlite: %w", e)
 		}
@@ -817,7 +820,7 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, err
 	order := q.Order
 	if len(order) == 0 && idx != nil {
 		for _, name := range idx.Columns {
-			order = append(order, driver.QueryOrder{Column: name})
+			order = append(order, driver.QueryOrder{QueryField: driver.QueryField{Column: name}})
 		}
 	}
 	type sortKey struct {
@@ -826,8 +829,7 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, err
 	}
 	var keys []sortKey
 	for _, item := range order {
-		name := item.Column
-		col, e := plan.Column(item.Source, name)
+		col, e := plan.Column(item.QueryField)
 		if e != nil {
 			return "", fmt.Errorf("sqlite: %w", e)
 		}
@@ -836,7 +838,7 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, err
 		}
 		keys = append(keys, sortKey{sqlquery.Column(col, quote), item.Desc})
 	}
-	if len(order) == 0 || order[len(order)-1].Source != "" || order[len(order)-1].Column != "id" {
+	if len(order) == 0 || order[len(order)-1].QueryField != idField {
 		desc := len(order) > 0 && order[len(order)-1].Desc
 		keys = append(keys, sortKey{idSQL, desc})
 	}
@@ -874,11 +876,12 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, err
 		}
 		where = append(where, "("+strings.Join(alternatives, " OR ")+")")
 	}
-	query := "SELECT " + idSQL + " FROM " + from
+	selectColumns := append([]string{idSQL}, sqlquery.SelectFields(plan, quote, fileSize)...)
+	statement := "SELECT " + strings.Join(selectColumns, ",") + " FROM " + from
 	if len(where) > 0 {
-		query += " WHERE " + strings.Join(where, " AND ")
+		statement += " WHERE " + strings.Join(where, " AND ")
 	}
-	query += " ORDER BY "
+	statement += " ORDER BY "
 	orderSQL := make([]string, len(keys))
 	for i, key := range keys {
 		orderSQL[i] = key.expr
@@ -886,29 +889,20 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, err
 			orderSQL[i] += " DESC"
 		}
 	}
-	query += strings.Join(orderSQL, ",")
+	statement += strings.Join(orderSQL, ",")
 	if q.Limit > 0 {
-		query += " LIMIT ?"
+		statement += " LIMIT ?"
 		args = append(args, q.Limit)
 	}
-	var ids []uint64
-	if err := t.FetchSQL(query, args, func(id uint64) error {
-		ids = append(ids, id)
-		return nil
-	}); err != nil {
-		return "", err
+	rows, err := t.tx.QueryContext(t.ctx, statement, args...)
+	if err != nil {
+		return "", lockError(err)
 	}
-	last := offset
-	for _, id := range ids {
-		last = id
-		if err = fn(id); err != nil {
-			if driver.IsBreak(err) {
-				return strconv.FormatUint(last, 10), nil
-			}
-			return "", err
-		}
+	result, err := sqlquery.ReadRows(rows, plan)
+	if err != nil {
+		return "", lockError(err)
 	}
-	return strconv.FormatUint(last, 10), nil
+	return result.Deliver(offset, t.readColumn, fn)
 }
 
 // ExecSQL executes a native statement in the current transaction.

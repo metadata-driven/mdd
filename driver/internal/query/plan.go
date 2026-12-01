@@ -20,9 +20,10 @@ type Column struct {
 	Source int
 }
 
-// Plan contains sources in join order and the main table's optional index.
+// Plan contains sources in join order, selected columns, and the main table's optional index.
 type Plan struct {
 	Sources []Source
+	Fields  []Column
 	Index   *driver.Index
 	aliases map[string]int
 }
@@ -64,19 +65,26 @@ func Resolve(database *driver.Database, q *driver.Query) (*Plan, error) {
 		p.aliases[join.Alias] = len(p.Sources)
 		p.Sources = append(p.Sources, Source{Table: target, Parent: parent, Key: join.Column})
 	}
+	for _, field := range q.Fields {
+		col, err := p.Column(field)
+		if err != nil {
+			return nil, err
+		}
+		p.Fields = append(p.Fields, col)
+	}
 	return p, nil
 }
 
 // Column resolves a local column name in the main table or a declared join.
-func (p *Plan) Column(source, name string) (Column, error) {
-	sourceIndex, exists := p.aliases[source]
+func (p *Plan) Column(field driver.QueryField) (Column, error) {
+	sourceIndex, exists := p.aliases[field.Source]
 	if !exists {
-		return Column{}, fmt.Errorf("unknown query source %q", source)
+		return Column{}, fmt.Errorf("unknown query source %q", field.Source)
 	}
-	if col := tableColumn(p.Sources[sourceIndex].Table, name); col != nil {
+	if col := tableColumn(p.Sources[sourceIndex].Table, field.Column); col != nil {
 		return Column{Column: col, Source: sourceIndex}, nil
 	}
-	return Column{}, fmt.Errorf("unknown query column %q in source %q", name, source)
+	return Column{}, fmt.Errorf("unknown query column %q in source %q", field.Column, field.Source)
 }
 
 func tableColumn(table *driver.Table, name string) *driver.Column {

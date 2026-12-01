@@ -150,6 +150,7 @@ func (s *ObjectSet) Delete() {
 func (s *ObjectSet) copyQuery() *driver.Query {
 	q := *s.query
 	q.Joins = slices.Clone(s.query.Joins)
+	q.Fields = slices.Clone(s.query.Fields)
 	q.Filters = slices.Clone(s.query.Filters)
 	q.Order = slices.Clone(s.query.Order)
 	q.SQLFilters = slices.Clone(s.query.SQLFilters)
@@ -252,8 +253,8 @@ func (s *ObjectSet) Order(names ...string) *ObjectSet {
 		if name == "" {
 			panic("mdd: empty order column")
 		}
-		source, column, _ := s.ctx.schema.resolveQueryField(s.tab, s.query, name)
-		order = append(order, driver.QueryOrder{Source: source, Column: column, Desc: desc})
+		field, _ := s.ctx.schema.resolveQueryField(s.tab, s.query, name)
+		order = append(order, driver.QueryOrder{QueryField: field, Desc: desc})
 	}
 	s.query.Order = order
 	return s

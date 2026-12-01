@@ -83,7 +83,10 @@ selected index or the primary ID order. Equal sort values are ordered by ID,
 using the direction of the last sort column. `Offset` is an opaque continuation
 value returned by `Fetch` for the last delivered record, not a row count.
 `Extra` is reserved for driver-specific queries; the current drivers reject it.
-Driver `Fetch` returns record IDs.
+Driver `Fetch` calls `func(id uint64, data []any) error` for each record.
+`Fields` selects the values delivered in `data`, in the listed order. If
+`Fields` is empty, `data` is nil. Each value uses its column's driver type,
+including `driver.File` for a non-empty file read within the transaction.
 
 MDD prepares table, column, and index lookup maps after building the storage
 schema.
@@ -99,25 +102,33 @@ Aliases are opaque names. SQL drivers generate internal SQL aliases.
 query := &driver.Query{
     Table: "orders",
     Joins: []driver.QueryJoin{
-        {Column: "user", Table: "users", Alias: "buyer"},
-        {Source: "buyer", Column: "manager", Table: "users", Alias: "manager"},
+        {QueryField: driver.QueryField{Column: "user"}, Table: "users", Alias: "buyer"},
+        {QueryField: driver.QueryField{Source: "buyer", Column: "manager"}, Table: "users", Alias: "manager"},
+    },
+    Fields: []driver.QueryField{
+        {Column: "amount"},
+        {Source: "manager", Column: "name"},
     },
     Filters: []driver.QueryFilter{
-        {Source: "buyer", Column: "active", Op: driver.OpEqual, Values: []any{true}},
+        {QueryField: driver.QueryField{Source: "buyer", Column: "active"}, Op: driver.OpEqual, Values: []any{true}},
     },
-    Order: []driver.QueryOrder{{Source: "manager", Column: "name"}},
+    Order: []driver.QueryOrder{
+        {QueryField: driver.QueryField{Source: "manager", Column: "name"}},
+    },
 }
 ```
 
-`QueryFilter.Source` and `QueryOrder.Source` identify a declared alias, or the main
-table when empty. `Column` always contains the local column name, including
+`QueryJoin`, `QueryFilter`, and `QueryOrder` embed `QueryField`. Initialize
+`Source` and `Column` inside `QueryField` in Go literals. In JSON, `source`
+and `column` appear directly on each object. `Source` identifies a declared
+alias, or the main table when empty. `Column` contains the local column name, including
 names containing dots. A joined primary key uses its source alias and `Column: "id"`.
 `Query.AddFilter` adds a filter on the main table. Missing references preserve
-the main record and supply NULL joined fields. Filters apply after joining,
+the main record and supply nil for selected joined fields. Filters apply after joining,
 so comparisons against missing joined fields do not match. Ascending order places missing joined
 fields first, and descending order places them last. Pagination and callbacks
 use the main record's ID. Joins are supported by mem, JSON, YAML, file, MySQL,
-and SQLite drivers, with each driver's existing field-query restrictions.
+and SQLite drivers, with each driver's existing restrictions on filtering and ordering.
 
 `Set.Query` adds conditions and ordering from an xquery expression. The set's
 model is the default `from`, and `{...}` expressions are evaluated against the

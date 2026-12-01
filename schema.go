@@ -195,15 +195,15 @@ func (s *schema) convertQuery(q *xquery.Query) *driver.Query {
 	}
 	for _, order := range q.Order {
 		name := order.Field.String()
-		source, column, _ := s.resolveQueryField(tab, result, name)
-		result.Order = append(result.Order, driver.QueryOrder{Source: source, Column: column, Desc: order.Desc})
+		field, _ := s.resolveQueryField(tab, result, name)
+		result.Order = append(result.Order, driver.QueryOrder{QueryField: field, Desc: order.Desc})
 	}
 	return result
 }
 
 // resolveQueryField follows model references, adds the required joins, and
-// returns the source alias, local column name, and attribute metadata.
-func (s *schema) resolveQueryField(root *metaTable, query *driver.Query, name string) (string, string, *metaAttribute) {
+// returns the storage field and its attribute metadata.
+func (s *schema) resolveQueryField(root *metaTable, query *driver.Query, name string) (driver.QueryField, *metaAttribute) {
 	if name == "" {
 		panic(fmt.Errorf("mdd: empty query field on %s", root.Name))
 	}
@@ -214,7 +214,7 @@ func (s *schema) resolveQueryField(root *metaTable, query *driver.Query, name st
 		end += len(part)
 		last := end == len(name)
 		if last && part == "id" {
-			return source, "id", nil
+			return driver.QueryField{Source: source, Column: "id"}, nil
 		}
 		attr := current.Attrs[part]
 		if attr == nil || attr.column == nil || attr.table == nil || attr.table.Table == nil {
@@ -226,8 +226,9 @@ func (s *schema) resolveQueryField(root *metaTable, query *driver.Query, name st
 		if attr.table.Table != current.Table {
 			panic(fmt.Errorf("mdd: query field %s.%s is not stored in its model's primary table", root.Name, name))
 		}
+		field := driver.QueryField{Source: source, Column: attr.column.Name}
 		if last {
-			return source, attr.column.Name, attr
+			return field, attr
 		}
 		alias := name[:end]
 		info := attr.Type()
@@ -242,10 +243,9 @@ func (s *schema) resolveQueryField(root *metaTable, query *driver.Query, name st
 			panic(fmt.Errorf("mdd: query path %s.%s joins different databases", root.Name, alias))
 		}
 		addQueryJoins(query, driver.QueryJoin{
-			Source: source,
-			Column: attr.column.Name,
-			Table:  target.Table.Name,
-			Alias:  alias,
+			QueryField: field,
+			Table:      target.Table.Name,
+			Alias:      alias,
 		})
 		current = target
 		source = alias
@@ -255,7 +255,7 @@ func (s *schema) resolveQueryField(root *metaTable, query *driver.Query, name st
 }
 
 func (s *schema) queryFilter(root *metaTable, query *driver.Query, name, op string, values []any) driver.QueryFilter {
-	source, column, attr := s.resolveQueryField(root, query, name)
+	field, attr := s.resolveQueryField(root, query, name)
 	if op == driver.OpContainsAll || op == driver.OpContainsAny {
 		if attr == nil || !attr.Type().Collection {
 			panic(fmt.Errorf("mdd: operator %s requires a collection: %s.%s", op, root.Name, name))
@@ -263,9 +263,9 @@ func (s *schema) queryFilter(root *metaTable, query *driver.Query, name, op stri
 		if len(values) == 0 {
 			panic(fmt.Errorf("mdd: operator %s requires at least one value", op))
 		}
-		return driver.QueryFilter{Source: source, Column: column, Op: op, Values: castCollectionQueryValues(attr, values)}
+		return driver.QueryFilter{QueryField: field, Op: op, Values: castCollectionQueryValues(attr, values)}
 	}
-	return driver.QueryFilter{Source: source, Column: column, Op: op, Values: castQueryValues(attr, values)}
+	return driver.QueryFilter{QueryField: field, Op: op, Values: castQueryValues(attr, values)}
 }
 
 type staticQuery struct {

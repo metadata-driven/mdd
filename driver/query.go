@@ -1,10 +1,11 @@
 package driver
 
-// Query describes a selection of record IDs from a table.
+// Query describes a selection of records and optional field values from a table.
 type Query struct {
 	Table   string        `json:"table"`
 	Index   string        `json:"index,omitempty"`
 	Joins   []QueryJoin   `json:"joins,omitempty"`
+	Fields  []QueryField  `json:"fields,omitempty"`
 	Filters []QueryFilter `json:"filters,omitempty"`
 	Order   []QueryOrder  `json:"order,omitempty"`
 	Limit   int64         `json:"limit,omitempty"`
@@ -16,27 +17,30 @@ type Query struct {
 	SQLFilters []SQLExpression `json:"sql_filters,omitempty"`
 }
 
-// QueryJoin adds a left join within the same database. Source identifies a
-// previously declared alias, or the main table when empty. Its TypeID Column
-// is matched against Table.id. Alias is required and must be unique and nonempty.
-// Aliases are opaque source names; SQL drivers generate their own SQL aliases.
+// QueryField identifies a local column. Source names a declared join alias,
+// or the main table when empty.
+type QueryField struct {
+	Source string `json:"source,omitempty"`
+	Column string `json:"column"`
+}
+
+// QueryJoin adds a left join within the same database. A nonempty Source must
+// already be declared. Column must have type TypeID and is matched against
+// Table.id. Alias is required and must be unique and nonempty. SQL drivers
+// generate their own SQL aliases.
 type QueryJoin struct {
-	Source string `json:"source,omitempty"`
-	Column string `json:"column"`
-	Table  string `json:"table"`
-	Alias  string `json:"alias"`
+	QueryField
+	Table string `json:"table"`
+	Alias string `json:"alias"`
 }
 
-// QueryOrder specifies a local column name and its sorting direction. Source
-// identifies a declared alias, or the main table when empty.
+// QueryOrder specifies a field and its sorting direction.
 type QueryOrder struct {
-	Source string `json:"source,omitempty"`
-	Column string `json:"column"`
-	Desc   bool   `json:"desc,omitempty"`
+	QueryField
+	Desc bool `json:"desc,omitempty"`
 }
 
-// QueryFilter compares a local column with values. Source identifies a declared
-// alias, or the main table when empty. Filters apply after the left joins,
+// QueryFilter compares a field with values. Filters apply after the left joins,
 // so comparisons against a missing joined record do not match.
 // Values supplied by MDD use uint64 for IDs, int64 for integers, bool, string,
 // time.Time for datetimes, and []byte for binary and file fields. Decimal
@@ -51,8 +55,7 @@ type QueryOrder struct {
 // Callers constructing driver queries should use normalized values. Drivers
 // decide which operators and values they support.
 type QueryFilter struct {
-	Source string `json:"source,omitempty"`
-	Column string `json:"column"`
+	QueryField
 	Op     string `json:"op"`
 	Values []any  `json:"values"`
 }

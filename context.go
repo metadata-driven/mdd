@@ -237,13 +237,13 @@ func (ctx *Context) txFetch(tab *metaTable, query *driver.Query, fetcher func(ui
 		panic(driver.ErrSQLUnsupported)
 	}
 	if rawSQL == nil {
-		_, err := tx.Fetch(query, fetcher)
+		_, err := tx.Fetch(query, func(id uint64, _ []any) error { return fetcher(id) })
 		check(err)
 		return
 	}
-	if query.Index != "" || len(query.Joins) != 0 || len(query.Filters) != 0 ||
+	if query.Index != "" || len(query.Joins) != 0 || len(query.Fields) != 0 || len(query.Filters) != 0 ||
 		len(query.SQLFilters) != 0 || len(query.Order) != 0 || query.Offset != "" {
-		panic(errors.New("raw SQL query cannot be combined with an index, joins, filters, ordering, or offset"))
+		panic(errors.New("raw SQL query cannot be combined with an index, joins, selected fields, filters, ordering, or offset"))
 	}
 	// Close the SQL rows before delivering IDs so model callbacks can use the transaction.
 	var ids []uint64

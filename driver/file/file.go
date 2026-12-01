@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -327,6 +328,17 @@ func (t *transaction) replaceFile(key fileKey, change fileChange) {
 	t.files[key] = change
 	t.records[key.recordKey] = true
 }
+
+func (t *transaction) filePath(key fileKey) string {
+	if change, ok := t.files[key]; ok {
+		if change.remove {
+			return ""
+		}
+		return change.path
+	}
+	return filepath.Join(t.conn.recordDir(key.table, key.id), key.attr)
+}
+
 func (t *transaction) openFile(table string, id uint64, attr string) (io.ReadCloser, error) {
 	if err := t.check(); err != nil {
 		return nil, err
@@ -342,13 +354,9 @@ func (t *transaction) openFile(table string, id uint64, attr string) (io.ReadClo
 	if err != nil || row == nil {
 		return nil, err
 	}
-	key := fileKey{recordKey{table, id}, attr}
-	path := filepath.Join(t.conn.recordDir(table, id), attr)
-	if change, ok := t.files[key]; ok {
-		if change.remove {
-			return nil, nil
-		}
-		path = change.path
+	path := t.filePath(fileKey{recordKey{table, id}, attr})
+	if path == "" {
+		return nil, nil
 	}
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -356,6 +364,24 @@ func (t *transaction) openFile(table string, id uint64, attr string) (io.ReadClo
 	}
 	return f, err
 }
+
+func (t *transaction) getFile(table string, id uint64, attr string) (driver.File, error) {
+	path := t.filePath(fileKey{recordKey{table, id}, attr})
+	if path == "" {
+		return nil, nil
+	}
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil || info.Size() == 0 {
+		return nil, err
+	}
+	return driver.NewFile(func() (io.ReadCloser, error) {
+		return t.openFile(table, id, attr)
+	}), nil
+}
+
 func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 	if err := t.check(); err != nil {
 		return nil, err
@@ -368,28 +394,11 @@ func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 		if col.Type != driver.TypeFile {
 			continue
 		}
-		key := fileKey{recordKey{table, id}, col.Name}
-		path := filepath.Join(t.conn.recordDir(table, id), col.Name)
-		if change, ok := t.files[key]; ok {
-			if change.remove {
-				row[col.Name] = nil
-				continue
-			}
-			path = change.path
-		}
-		if info, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			row[col.Name] = nil
-			continue
-		} else if err != nil {
+		value, err := t.getFile(table, id, col.Name)
+		if err != nil {
 			return nil, err
-		} else if info.Size() == 0 {
-			row[col.Name] = nil
-			continue
 		}
-		name := col.Name
-		row[name] = driver.NewFile(func() (io.ReadCloser, error) {
-			return t.openFile(table, id, name)
-		})
+		row[col.Name] = value
 	}
 	return row, nil
 }
@@ -500,7 +509,7 @@ func (t *transaction) Delete(table string, id uint64) error {
 	}
 	return nil
 }
-func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, error) {
+func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (string, error) {
 	if err := t.check(); err != nil {
 		return "", err
 	}
@@ -513,23 +522,55 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64) error) (string, err
 			return "", fmt.Errorf("file: %w", err)
 		}
 		index := plan.Index
-		columns := append([]driver.QueryOrder(nil), q.Order...)
+		columns := make([]driver.QueryField, 0, len(q.Order)+len(q.Filters))
+		for _, order := range q.Order {
+			columns = append(columns, order.QueryField)
+		}
 		for _, filter := range q.Filters {
-			columns = append(columns, driver.QueryOrder{Source: filter.Source, Column: filter.Column})
+			columns = append(columns, filter.QueryField)
 		}
 		if index != nil && len(q.Order) == 0 {
 			for _, name := range index.Columns {
-				columns = append(columns, driver.QueryOrder{Column: name})
+				columns = append(columns, driver.QueryField{Column: name})
 			}
 		}
-		for _, item := range columns {
-			col, err := plan.Column(item.Source, item.Column)
+		for _, field := range columns {
+			col, err := plan.Column(field)
 			if err != nil {
 				return "", fmt.Errorf("file: %w", err)
 			}
 			if col.Type == driver.TypeFile {
-				return "", fmt.Errorf("file: file field %q in source %q cannot be queried", item.Column, item.Source)
+				return "", fmt.Errorf("file: file field %q in source %q cannot be queried", field.Column, field.Source)
 			}
+		}
+		// File contents live outside the in-memory rows. Select each file's
+		// record ID so its lazy value can be constructed at delivery time.
+		var fileFields []int
+		for i, field := range plan.Fields {
+			if field.Type == driver.TypeFile {
+				fileFields = append(fileFields, i)
+			}
+		}
+		if len(fileFields) > 0 && fn != nil {
+			innerQuery := *q
+			innerQuery.Fields = slices.Clone(q.Fields)
+			for _, i := range fileFields {
+				innerQuery.Fields[i].Column = "id"
+			}
+			return t.inner.Fetch(&innerQuery, func(id uint64, data []any) error {
+				for _, i := range fileFields {
+					if data[i] == nil {
+						continue
+					}
+					field := plan.Fields[i]
+					value, err := t.getFile(plan.Sources[field.Source].Table.Name, data[i].(uint64), field.Name)
+					if err != nil {
+						return err
+					}
+					data[i] = value
+				}
+				return fn(id, data)
+			})
 		}
 	}
 	return t.inner.Fetch(q, fn)

@@ -208,33 +208,41 @@ func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 	if row, ok := rows[id]; ok {
 		result := copyObject(row)
 		for _, col := range tab.Columns {
-			value := result[col.Name]
-			switch col.Type {
-			case driver.TypeJSON:
-				if text, ok := value.(string); ok && text == "" {
-					result[col.Name] = nil
-				}
-			case driver.TypeBinary, driver.TypeFile:
-				data, err := driver.FileBytes(value)
-				if err != nil {
-					return nil, fmt.Errorf("mem: %s.%s: %w", table, col.Name, err)
-				}
-				if len(data) == 0 {
-					result[col.Name] = nil
-				} else if col.Type == driver.TypeBinary {
-					result[col.Name] = data
-				} else {
-					result[col.Name] = driver.NewFile(data)
-				}
-			default:
-				if !canonicalValue(col.Type, value) {
-					result[col.Name] = driver.Cast(value, col.Type, false)
-				}
+			value, err := readColumn(table, col, result[col.Name])
+			if err != nil {
+				return nil, err
 			}
+			result[col.Name] = value
 		}
 		return result, nil
 	}
 	return nil, driver.ErrNotFound
+}
+
+func readColumn(table string, col *driver.Column, value any) (any, error) {
+	switch col.Type {
+	case driver.TypeJSON:
+		if text, ok := value.(string); ok && text == "" {
+			return nil, nil
+		}
+	case driver.TypeBinary, driver.TypeFile:
+		data, err := driver.FileBytes(value)
+		if err != nil {
+			return nil, fmt.Errorf("mem: %s.%s: %w", table, col.Name, err)
+		}
+		if len(data) == 0 {
+			return nil, nil
+		}
+		if col.Type == driver.TypeFile {
+			return driver.NewFile(data), nil
+		}
+		return data, nil
+	default:
+		if !canonicalValue(col.Type, value) {
+			return driver.Cast(value, col.Type, false), nil
+		}
+	}
+	return value, nil
 }
 
 func canonicalValue(typ driver.DataType, value any) bool {
