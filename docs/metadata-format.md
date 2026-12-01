@@ -51,7 +51,7 @@ sources: []
 | `domains` | Optional logical classifications referenced by models and attributes. |
 | `enums` | Ordered root enum declarations. |
 | `models` | Ordered model declarations; this section exists only at the document root. |
-| `sources` | Storage, search, file, API, composite, or other data backends. |
+| `sources` | Ordered declarations of storage, search, file, API, composite, or other data backends. |
 
 The order of top-level mapping keys has no meaning. The order of models,
 attributes, enums, enum values, indexes, and predefined items is preserved and
@@ -185,8 +185,9 @@ Neither source names nor set names become part of logical metadata paths.
 
 ## Attribute groups
 
-Attributes may be grouped for presentation in an editor. A group is declared
-inside `attrs` and contains its attributes in a nested `attrs` list:
+Attribute groups organize presentation in an editor and can supply a shared
+storage source. A group is declared inside `attrs` and contains its attributes
+in a nested `attrs` list:
 
 ```yaml
 models:
@@ -213,13 +214,13 @@ Groups are metadata nodes with `KindGroup` and a path such as
 their `Children()` are empty because they do not own the attributes. Group and
 attribute order follows the YAML declaration. Ungrouped attributes, including
 implicit identifiers, remain in `Model.Attrs()` and may be shown on a default
-tab by an editor. Groups do not affect storage or generated model structure.
+tab by an editor.
 
 A group declaration has `group` instead of `name`; an attribute with a `name`
 may still use `group` as a custom property. Attribute names cannot contain dots
 and must be unique across the model, including all groups. Group names must be
-unique within the model. Groups support `title`, `icon`, `description`, and
-`options`.
+unique within the model. Groups support `title`, `icon`, `description`,
+`options`, and `source`.
 
 ## Domains
 
@@ -289,15 +290,22 @@ reference other sources. Source composition is intentionally not specified yet.
 
 ### Authoritative storage
 
-`model.source` is the default authoritative source for the model's set and
-attributes:
+`Config.DefaultSource()` returns the first declaration in `sources`, or `nil`
+when the list is absent or empty. Memory sources generated for enums are outside
+the declared list.
+
+Models inherit the document's default source for their sets and attributes.
+`model.source` overrides it:
 
 ```yaml
 - name: user
   source: db1
 ```
 
-An attribute may override it:
+`Group.Source()` returns the group's declared source or the model's effective
+source. A grouped attribute inherits the group's effective source. An ungrouped
+attribute inherits the model's effective source. Either may declare its own
+`source`:
 
 ```yaml
 - name: online
@@ -308,7 +316,7 @@ An attribute may override it:
 The effective source is:
 
 ```text
-attribute.source ?? model.source
+attribute.source ?? group.source ?? model.source ?? document default source
 ```
 
 This allows one logical `user` value and one logical `users` set to be assembled

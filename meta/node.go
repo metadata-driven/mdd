@@ -12,6 +12,7 @@ type node struct {
 	raw           js.Object
 	section       string
 	parent        *node
+	group         *node
 	root          *node
 	kind          int
 	name          string
@@ -60,6 +61,7 @@ const (
 	cacheLocalEnums
 	cacheDomains
 	cacheModels
+	cacheDeclaredSources
 	cacheSources
 	cacheAttrs
 	cacheItems
@@ -477,7 +479,7 @@ func (o *node) Sources() []Source {
 		if o.section != "root" {
 			return nil
 		}
-		result := declarations[Source](o, "sources")
+		result := o.declaredSources()
 		if len(o.Enums()) == 0 {
 			return result
 		}
@@ -490,11 +492,25 @@ func (o *node) Sources() []Source {
 	})
 }
 
+func (o *node) DefaultSource() Source {
+	sources := o.root.declaredSources()
+	if len(sources) == 0 {
+		return nil
+	}
+	return sources[0]
+}
+
+func (o *node) declaredSources() []Source {
+	return cached(o, cacheDeclaredSources, func() []Source {
+		return declarations[Source](o, "sources")
+	})
+}
+
 func (o *node) memorySource() Source {
 	return cached(o.root, cacheMemorySource, func() Source {
 		names := make(map[string]bool)
-		for _, source := range objectList(o.root.raw, "sources", "sources") {
-			names[source.GetStr("name")] = true
+		for _, source := range o.root.declaredSources() {
+			names[source.Name()] = true
 		}
 		name := "mem"
 		for names[name] {
@@ -553,8 +569,9 @@ func (o *node) attributeLayout() attributeLayout {
 		var result attributeLayout
 		attrs := make(map[string]bool)
 		groups := make(map[string]bool)
-		addAttr := func(raw js.Object, location string) Attribute {
+		addAttr := func(raw js.Object, location string, group *node) Attribute {
 			attr := o.newChild(raw, "attrs")
+			attr.group = group
 			name := attr.Name()
 			validateName(name, location)
 			if name == "id" {
@@ -575,7 +592,7 @@ func (o *node) attributeLayout() attributeLayout {
 		for i, raw := range objectList(o.raw, "attrs", o.Path()+".attrs") {
 			location := fmt.Sprintf("%s.attrs[%d]", o.Path(), i)
 			if !raw.Has("group") || raw.Has("name") {
-				addAttr(raw, location)
+				addAttr(raw, location, nil)
 				continue
 			}
 			group := o.newChild(raw, "groups")
@@ -585,7 +602,8 @@ func (o *node) attributeLayout() attributeLayout {
 			}
 			groups[group.Name()] = true
 			for j, child := range objectList(raw, "attrs", location+".attrs") {
-				group.groupAttrs = append(group.groupAttrs, addAttr(child, fmt.Sprintf("%s.attrs[%d]", location, j)))
+				attrLocation := fmt.Sprintf("%s.attrs[%d]", location, j)
+				group.groupAttrs = append(group.groupAttrs, addAttr(child, attrLocation, group))
 			}
 			result.groups = append(result.groups, group)
 		}
@@ -673,13 +691,16 @@ func (o *node) Source() Source {
 		if o.kind == KindEnum {
 			return o.enumSource()
 		}
-		if o.section != "models" && o.section != "attrs" && o.section != "indexes" {
+		switch o.section {
+		case "models", "attrs", "groups", "indexes":
+		default:
 			return nil
 		}
 		if name := o.text("source"); name != "" {
 			return o.resolveSource(name)
 		}
-		if o.section == "indexes" {
+		switch o.section {
+		case "indexes":
 			var source Source
 			for i, attr := range o.Attrs() {
 				if i > 0 && source != attr.Source() {
@@ -688,11 +709,14 @@ func (o *node) Source() Source {
 				source = attr.Source()
 			}
 			return source
-		}
-		if o.section == "attrs" {
+		case "attrs", "groups":
+			if o.group != nil {
+				return o.group.Source()
+			}
 			return o.parent.Source()
+		default:
+			return o.root.DefaultSource()
 		}
-		return nil
 	})
 }
 
@@ -810,6 +834,7 @@ func (o *node) warmCache() {
 		o.Source()
 	case KindGroup:
 		o.Attrs()
+		o.Source()
 	}
 }
 

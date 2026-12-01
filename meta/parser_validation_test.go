@@ -42,6 +42,7 @@ func TestParseYAMLRejectsInvalidConfiguration(t *testing.T) {
 		{"non-string attribute domains", "models: [{name: user, attrs: [{name: login, domains: true}]}]", "user.login.domains must be a string or a list of strings"},
 		{"null attribute domains", "models: [{name: user, attrs: [{name: login, domains: null}]}]", "user.login.domains must be a string or a list of strings"},
 		{"unknown source", "models: [{name: user, source: missing}]", "references unknown source"},
+		{"unknown group source", "models: [{name: user, attrs: [{group: general, source: missing}]}]", `user.groups.general references unknown source "missing"`},
 		{"non-string model domains", "models: [{name: user, domains: 42}]", "user.domains must be a string or a list of strings"},
 		{"nested models", "models: [{name: user, models: []}]", "models may only be declared at the document root"},
 		{"reference without identifier", "models: [{name: user, attrs: [{name: owner, type: person}]}, {name: person}]", "has no scalar identifier"},

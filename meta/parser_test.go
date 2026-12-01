@@ -211,6 +211,58 @@ func TestParseYAMLSourcesAndIndexes(t *testing.T) {
 	assertEqual(t, lookupNode(t, cfg, "user.active").IndexType(), IndexType(""))
 }
 
+func TestParseYAMLSourceInheritance(t *testing.T) {
+	cfg := parseConfig(t, `
+sources:
+  - {name: primary, conn: 'mem:'}
+  - {name: main, conn: 'mem:'}
+  - {name: events, conn: 'mem:'}
+models:
+  - name: user
+    set: users
+    attrs:
+      - name: login
+      - group: general
+        attrs: [{name: display_name}]
+  - name: session
+    source: main
+    set: sessions
+    attrs:
+      - name: token
+      - group: general
+        attrs: [{name: active, type: bool}]
+      - group: activity
+        source: events
+        attrs:
+          - name: last_seen
+            type: datetime
+            index: regular
+          - name: notes
+            source: primary
+`)
+	assertSameNode(t, cfg.DefaultSource(), cfg.Lookup("sources.primary"))
+	for _, tc := range []struct {
+		path, source string
+	}{
+		{"user", "primary"},
+		{"user.login", "primary"},
+		{"user.groups.general", "primary"},
+		{"user.display_name", "primary"},
+		{"session", "main"},
+		{"session.token", "main"},
+		{"session.groups.general", "main"},
+		{"session.active", "main"},
+		{"session.groups.activity", "events"},
+		{"session.last_seen", "events"},
+		{"session.notes", "primary"},
+		{"session.indexes.last_seen", "events"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			assertSameNode(t, lookupNode(t, cfg, tc.path).Source(), cfg.Lookup("sources."+tc.source))
+		})
+	}
+}
+
 func TestParseYAMLKeepsRawValuesAndTemplates(t *testing.T) {
 	cfg := parseConfig(t, string(testConfigData))
 	user := cfg.LookupModel("user")
@@ -258,6 +310,7 @@ models:
 	require(t, note.Icon() == "" && note.Description() == "", "missing presentation strings must stay empty")
 	require(t, note.Source() == nil, "a model without source must not select an arbitrary provider")
 	assertEqual(t, len(cfg.Sources()), 0)
+	assertEqual[Source](t, cfg.DefaultSource(), nil)
 	assertEqual(t, lookupNode(t, cfg, "note.body").Type().Expr, "string")
 	assertEqual(t, lookupNode(t, cfg, "note.body").Type().Length, 0)
 	assertSameNode(t, lookupNode(t, cfg, "note.owner").Type().Target, cfg.Lookup("person"))
@@ -371,12 +424,12 @@ enums:
 
 func TestParseYAMLMemorySourceForEnumItems(t *testing.T) {
 	for _, tc := range []struct {
-		name, sources, sourceName string
-		sourceCount               int
+		name, sources, sourceName, defaultSource string
+		sourceCount                              int
 	}{
-		{"generated", "[]", "mem", 1},
-		{"existing memory provider", "[{name: memory, conn: 'mem:'}]", "memory", 1},
-		{"occupied mem name", "[{name: mem, conn: 'mysql:app/db'}]", "enum_mem", 2},
+		{"generated", "[]", "mem", "", 1},
+		{"existing memory provider", "[{name: memory, conn: 'mem:'}]", "memory", "memory", 1},
+		{"occupied mem name", "[{name: mem, conn: 'mysql:app/db'}]", "enum_mem", "mem", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := parseConfig(t, `
@@ -394,6 +447,13 @@ sources: `+tc.sources)
 			assertEqual(t, status.Items()[0].Source().Name(), tc.sourceName)
 			assertEqual(t, status.Items()[0].Source().Conn(), "mem:")
 			assertEqual(t, len(cfg.Sources()), tc.sourceCount)
+			if tc.defaultSource == "" {
+				assertEqual[Source](t, cfg.DefaultSource(), nil)
+			} else {
+				assertSameNode(t, cfg.DefaultSource(), cfg.Lookup("sources."+tc.defaultSource))
+			}
+			assertSameNode(t, cfg.LookupModel("user").Source(), cfg.DefaultSource())
+			assertSameNode(t, cfg.LookupAttr("user.status").Source(), cfg.DefaultSource())
 		})
 	}
 }

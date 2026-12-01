@@ -59,6 +59,8 @@ type Config interface {
 	Domains() []Domain
 	Models() []Model
 	Sources() []Source
+	// DefaultSource returns the first declared source, or nil when none are declared.
+	DefaultSource() Source
 
 	// ModelByType returns the model for a uniquely registered Go type,
 	// or nil if there is no unique match.
@@ -121,10 +123,12 @@ type Attribute interface {
 	Model() string
 }
 
-// Group describes a visual grouping of model attributes.
+// Group describes a presentation and storage grouping of model attributes.
 type Group interface {
 	Node
 	Attrs() []Attribute
+	// Source returns the group's effective source, inherited from the model if omitted.
+	Source() Source
 }
 
 type Set interface {
