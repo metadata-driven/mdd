@@ -354,7 +354,7 @@ For example, add this method to **`models/context.go`**:
 
 ```go
 func (ctx *Context) OnInit() {
-	ctx.Logger().InfoContext(ctx, "transaction started")
+	ctx.Log("transaction started")
 }
 ```
 
@@ -362,18 +362,15 @@ Add the following methods to **`models/user.go`** alongside `OnCommit`:
 
 ```go
 func (u *User) OnNew() {
-	ctx := u.Context()
-	ctx.Logger().InfoContext(ctx, "new user", "user_id", u.ID())
+	u.Context().Log("new user", "user_id", u.ID())
 }
 
 func (u *User) OnDelete() {
-	ctx := u.Context()
-	ctx.Logger().InfoContext(ctx, "deleted user", "user_id", u.ID())
+	u.Context().Log("deleted user", "user_id", u.ID())
 }
 
 func (u *User) OnAfterCommit() {
-	ctx := u.Context()
-	ctx.Logger().InfoContext(ctx, "committed user", "user_id", u.ID())
+	u.Context().Log("committed user", "user_id", u.ID())
 }
 ```
 
@@ -405,7 +402,7 @@ go func() {
 	defer close(done)
 	app.Cron(cronCtx, time.Minute, func(ctx *models.Context) {
 		ctx.SetTimeout(15 * time.Second)
-		ctx.Logger().InfoContext(ctx, "processing orders")
+		ctx.Log("processing orders")
 		// Process orders in this transaction.
 	})
 }()

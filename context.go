@@ -67,23 +67,6 @@ func (ctx *Context) Meta() meta.Config {
 	return ctx.schema.config
 }
 
-// Logger returns the context's logger, defaulting to the inherited logger.
-func (ctx *Context) Logger() *slog.Logger {
-	if ctx.logger != nil {
-		return ctx.logger
-	}
-	if ctx.inheritedLogger != nil {
-		return ctx.inheritedLogger
-	}
-	return slog.Default()
-}
-
-// SetLogger configures the logger for this context. A nil logger restores the
-// inherited logger.
-func (ctx *Context) SetLogger(logger *slog.Logger) {
-	ctx.logger = logger
-}
-
 // SetTimeout sets a timeout for this execution. It must be called before any
 // driver transaction is opened. A later call replaces the previous timeout.
 func (ctx *Context) SetTimeout(timeout time.Duration) {

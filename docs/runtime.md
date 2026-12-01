@@ -311,7 +311,7 @@ lacks this method. It sets `ctx.Request` to `r`, uses `w` for output, and uses
 func (ctx *Context) HandleHTTP() {
     name := ctx.FormValue("name")
     if err := ctx.WriteText("Hello, " + name); err != nil {
-        ctx.Logger().ErrorContext(ctx, "write response failed", "err", err)
+        ctx.LogErr(err, "operation", "write response")
     }
 }
 ```
@@ -360,8 +360,23 @@ Applications use `slog.Default()` by default. Pass a `*slog.Logger` to
 logger := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("app", "shop")
 app.SetLogger(logger)
 err := app.Execute(nil, func(ctx *Context) {
-    ctx.Logger().InfoContext(ctx, "processing request", "user_id", userID)
+    ctx.Log("processing request", "user_id", userID)
 })
+```
+
+`Log`, `LogWarn`, and `LogDebug` write messages at `Info`, `Warn`, and `Debug`
+with optional structured attributes. Their formatted variants are `Logf`,
+`LogfWarn`, and `LogfDebug`.
+
+`LogErr` and `LogfErr` take an error as their first argument and log it at
+`Error` with an `err` attribute. `LogErr` uses the error text as its message
+and accepts additional attributes. `LogfErr` formats the message. Both methods
+ignore a nil error.
+
+```go
+ctx.LogWarn("retrying request", "attempt", attempt)
+ctx.LogfDebug("processed %d orders", count)
+ctx.LogfErr(err, "failed to save order %d", orderID)
 ```
 
 Each context inherits the application logger when it starts. `app.HandleHTTP`
