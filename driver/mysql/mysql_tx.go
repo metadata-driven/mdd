@@ -39,20 +39,6 @@ type dbIndexInfo struct {
 	Managed bool
 }
 
-func (c *Connection) openDBConnection() (db *sql.DB, err error) {
-	connStr := c.Params().String()
-	connStr = strings.TrimPrefix(connStr, "mysql://")
-
-	config, err := mysqlDriver.ParseDSN(connStr)
-	if err != nil {
-		return nil, err
-	}
-	config.ParseTime = true
-	config.Loc = time.UTC
-	config.ClientFoundRows = true
-	return sql.Open("mysql", config.FormatDSN())
-}
-
 func newTransaction(c *Connection, ctx context.Context) (_ *transaction, err error) {
 	if ctx == nil {
 		ctx = context.Background()

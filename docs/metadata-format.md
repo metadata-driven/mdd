@@ -273,7 +273,7 @@ sources:
     title: Main database
     description: Primary application storage
     icon: 🗄️
-    conn: 'mysql:app@localhost/test_app'
+    conn: 'mysql://app@/test_app?create'
 
   - name: realtime
     title: Realtime storage
@@ -283,6 +283,13 @@ sources:
 `conn` is an opaque provider connection string. Its scheme selects or assists
 in selecting the appropriate adapter. Credentials and deployment-specific
 values may later be supplied through an external configuration mechanism.
+
+For the MySQL driver, the `create` query option creates the named database if
+it is missing, before applying the model schema. Use `?create` or
+`?create=true` to enable it. Omit the option or use `?create=false` to disable
+it. Creation requires the MySQL `CREATE` privilege. New databases use
+`utf8mb4` with `utf8mb4_unicode_ci`. Native MySQL DSN parameters such as
+`charset` continue to configure the connection.
 
 A source declaration itself has no fixed physical shape. Its adapter may combine
 several resources, such as a database and an internal cache, and may eventually
