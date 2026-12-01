@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goldic/scope"
 	"github.com/metadata-driven/mdd/driver"
 	"github.com/metadata-driven/mdd/meta"
 )
@@ -28,8 +27,6 @@ type application struct {
 	connMu sync.Mutex
 	conn   map[*driver.Database]driver.Connection
 }
-
-var runtimeContext scope.Var[*Context]
 
 func (a *application) applicationCore() *application { return a }
 
@@ -104,9 +101,9 @@ func (a *application) initPredefined() error {
 					if tx == nil {
 						tx = must(a.getConn(db).OpenTransaction(context.Background()))
 					}
-					values := make(driver.DataObject)
-					for _, col := range item.table.Columns {
-						values[col.Name] = driver.Cast(item.values[col.Name], col.Type, false)
+					values := make(driver.DataObject, len(item.values))
+					for name, value := range item.values {
+						values[name] = driver.Cast(value, item.table.ColumnByName(name).Type, false)
 					}
 					must(tx.Set(item.table.Name, item.id, values))
 				}
@@ -183,13 +180,11 @@ func (a *Application[C]) execute(
 	core.initContext(c, ctx, &a.application, w, r, trigger)
 	base = core
 	check(base.Err())
-	runtimeContext.With(core, func() {
-		if hook, ok := any(ctx).(interface{ OnInit() }); ok {
-			hook.OnInit()
-		}
-		fn(ctx)
-		base.commit()
-	})
+	if hook, ok := any(ctx).(interface{ OnInit() }); ok {
+		hook.OnInit()
+	}
+	fn(ctx)
+	base.commit()
 	return base, nil
 }
 

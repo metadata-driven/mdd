@@ -30,8 +30,7 @@ func (ctx *Context) NewSet(name string) *ObjectSet {
 	return &set
 }
 
-// NewAttrSet creates a set from the owner's attribute and queries it in ctx.
-// Predefined owners can be used with an active context from the same configuration.
+// NewAttrSet creates a set from an attribute of an object belonging to ctx.
 func (ctx *Context) NewAttrSet(obj Object, name string) *ObjectSet {
 	if nilModel(obj) {
 		return nil
@@ -68,7 +67,7 @@ func (ctx *Context) setAttribute(owner *object, name string) *metaAttribute {
 	if ctx == nil || ctx.app == nil {
 		panic(fmt.Errorf("mdd: %s requires an active transaction context", attr.Path()))
 	}
-	if owner.ctx != ctx && owner.ctx != ctx.schema.ctx {
+	if owner.ctx != ctx {
 		panic(fmt.Errorf("mdd: %s requires the owner's transaction context", attr.Path()))
 	}
 	return attr

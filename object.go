@@ -26,6 +26,7 @@ type Object interface {
 
 	Is(values ...any) bool
 	IsNew() bool
+	IsPredefined() bool
 	Deleted() bool
 	Attr(name string) *Attribute
 	Attrs() []*Attribute
@@ -116,7 +117,7 @@ func (o *object) prepareCreated() {
 }
 
 func (o *object) onCommit() {
-	if o.tab.updated != nil {
+	if _, fixed := o.tab.items[o.id]["updated"]; o.tab.updated != nil && !fixed {
 		o.Set("updated", time.Now())
 	}
 	if hook, ok := o.self.(interface{ OnCommit() }); ok {
@@ -140,21 +141,12 @@ func (o *object) takeChanges() driver.DataObject {
 	return changes
 }
 
-// MDDContext returns the object's transaction context. Predefined model items
-// use the current execution context when it belongs to the same configuration.
+// MDDContext returns the object's transaction context.
 func (o *object) MDDContext() *Context {
-	if o == nil || o.ctx == nil {
+	if o == nil {
 		return nil
 	}
-	if !o.ctx.constant {
-		return o.ctx
-	}
-	if o.tab != nil {
-		if ctx := runtimeContext.Value(); ctx != nil && ctx.schema == o.ctx.schema {
-			return ctx
-		}
-	}
-	return nil
+	return o.ctx
 }
 
 func (o *object) ID() uint64 {
@@ -172,6 +164,16 @@ func (o *object) ID() uint64 {
 // when commit or rollback completes. A nil object returns false.
 func (o *object) IsNew() bool {
 	return o != nil && o.isNew
+}
+
+// IsPredefined reports whether metadata declares an item with this object's ID.
+// It does not access storage or assign an ID to a new object.
+func (o *object) IsPredefined() bool {
+	if o == nil || o.tab == nil {
+		return false
+	}
+	_, predefined := o.tab.items[o.id]
+	return predefined
 }
 
 // UID returns the model or enum path and numeric ID, separated by a hyphen.
@@ -218,7 +220,7 @@ func (o *object) Is(values ...any) bool {
 			if o == other {
 				return true
 			}
-			if o.ctx != nil && other.ctx != nil && !o.ctx.constant && !other.ctx.constant && o.ctx.app != other.ctx.app {
+			if o.ctx != nil && other.ctx != nil && o.ctx.app != other.ctx.app {
 				continue
 			}
 			if otherKey := other.objectKey(); key.tab != nil && key.id != 0 && key == otherKey {
@@ -277,13 +279,10 @@ func (o *object) Meta() meta.Model {
 	if o == nil {
 		return nil
 	}
-	if o.tab != nil {
-		return o.tab.Model
+	if o.tab == nil {
+		return nil
 	}
-	if o.item != nil && o.item.Parent().Kind() == meta.KindModel {
-		return o.item.Parent().(meta.Model)
-	}
-	return nil
+	return o.tab.Model
 }
 
 // Attr returns the named attribute, or nil when it is absent.
@@ -317,6 +316,9 @@ func (o *object) Delete() {
 		return
 	}
 	o.ctx.checkWritable()
+	if o.IsPredefined() {
+		panic(NewHTTPError(http.StatusUnprocessableEntity, "mdd: predefined records cannot be deleted"))
+	}
 	if o.deleted || o.deleting {
 		return
 	}
@@ -340,9 +342,6 @@ func (o *object) Delete() {
 func (o *object) Deleted() bool {
 	if o == nil {
 		return true
-	}
-	if o.ctx != nil && o.ctx.constant {
-		return false
 	}
 	if o.deleted {
 		return true
@@ -394,17 +393,16 @@ func (o *object) getValue(attr string) (any, *metaAttribute, *Context) {
 		return o.ID(), o.tab.Attrs[attr], o.ctx
 	}
 	metaAttr := o.attribute(attr)
-	if o.ctx != nil && o.ctx.constant {
-		value := o.data[attr]
+	if o.deleted {
+		return nil, metaAttr, o.ctx
+	}
+	if value, fixed := o.tab.items[o.id][attr]; fixed {
 		if value != nil && metaAttr.Type().IsFile() {
 			value = driver.NewFile(value)
 		} else {
 			value = cloneDataValue(value)
 		}
 		return value, metaAttr, o.ctx
-	}
-	if o.deleted {
-		return nil, metaAttr, o.ctx
 	}
 	if value, ok := o.changes[attr]; ok && !metaAttr.Type().IsFile() {
 		return value, metaAttr, o.ctx
@@ -486,6 +484,9 @@ func (o *object) Set(attr string, v any) {
 	metaAttr := o.attribute(attr)
 	if attr == "id" {
 		panic(NewHTTPError(http.StatusUnprocessableEntity, "mdd: id cannot be changed"))
+	}
+	if _, fixed := o.tab.items[o.id][attr]; fixed {
+		panic(NewHTTPError(http.StatusUnprocessableEntity, fmt.Sprintf("mdd: %s is fixed by metadata for %s", metaAttr.Path(), o.UID())))
 	}
 	metaAttr.storageTable()
 	if metaAttr.column == nil {

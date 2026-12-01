@@ -180,7 +180,7 @@ func (u *User) OnCommit() {
 }
 ```
 
-**`models/user_type.go`** — expose the predefined enum values as Go pointers:
+**`models/user_type.go`** defines context methods for the enum values.
 
 ```go
 package models
@@ -189,13 +189,14 @@ import "github.com/metadata-driven/mdd"
 
 type UserType struct{ mdd.EnumItem }
 
-var (
-	UserTypeAdmin    = mdd.Item[UserType](Meta, "user.type.admin")
-	UserTypeCustomer = mdd.Item[UserType](Meta, "user.type.customer")
-)
+var _ = mdd.RegisterEnum[UserType](Meta, "user.type")
+
+func (ctx *Context) UserTypeAdmin() *UserType { return mdd.EnumValue[UserType](ctx, 1) }
+func (ctx *Context) UserTypeCustomer() *UserType { return mdd.EnumValue[UserType](ctx, 2) }
 ```
 
-`mdd.Item` returns shared predefined enum objects and registers the enum type when needed. Their metadata remains available through methods such as `Title()` and `Icon()`.
+Enum values support pointer comparison and expose metadata through methods
+such as `Title()` and `Icon()`.
 
 **`models/order.go`** — an order refers to a user:
 
@@ -241,14 +242,14 @@ func main() {
 
 	err = app.Execute(nil, func(ctx *models.Context) {
 		alice := ctx.Users().Add().
-			SetLogin("alice").SetName("Alice").SetType(models.UserTypeAdmin)
+			SetLogin("alice").SetName("Alice").SetType(ctx.UserTypeAdmin())
 		ctx.Orders().Add().SetUser(alice).SetAmount(42.50)
 
-		fmt.Println(alice.String())                       // @alice (Alice)
-		fmt.Println(alice.Icon())                         // ⭐
-		fmt.Println(alice.Type().Title())                 // Administrator
-		fmt.Println(alice.Type() == models.UserTypeAdmin) // true
-		fmt.Println(alice.Orders().Count())               // 1
+		fmt.Println(alice.String())                     // @alice (Alice)
+		fmt.Println(alice.Icon())                       // ⭐
+		fmt.Println(alice.Type().Title())               // Administrator
+		fmt.Println(alice.Type() == ctx.UserTypeAdmin()) // true
+		fmt.Println(alice.Orders().Count())             // 1
 	})
 	if err != nil {
 		slog.Error("run transaction", "err", err)
@@ -283,9 +284,16 @@ and rollbacks.
 
 Embed `mdd.Object` in model types and use `mdd.Attr[T]` and `mdd.SetAttr` to implement accessors. `mdd.Ctx[Context]` gives a model its typed application context, and `mdd.ID` provides a nil-safe ID helper for a model pointer. Setters return the model, allowing calls to be chained.
 
-Enums embed `mdd.EnumItem`. Predefined items can be compared by pointer and provide metadata methods such as `Title()`, `Description()` and `Icon()`. Predefined model items are also available through `mdd.Item[T](Meta, "model.item")`.
+Enums embed `mdd.EnumItem`. The generator exposes named model items and enum
+values as methods on `Context`. A model item method looks up the record by ID
+in its set. Fields declared in the item's `data` are read directly from
+metadata. The other fields can be read and updated through storage.
 
-Objects belong to their transaction context. For ordinary records, pass IDs between `Execute` calls and look up the object again in the new context. `Get(id)` creates a lazy reference; `Deleted()` checks whether the record exists. A missing or deleted object's stored attributes return zero values. `Delete()` removes the object without cascading to references.
+Objects belong to their transaction context. Pass IDs between `Execute`
+calls and look up the object again in the new context. `Get(id)` creates a
+lazy reference and `Deleted()` checks whether the record exists. Stored
+attributes of a record known to be missing return zero values. `Delete()`
+removes ordinary records without cascading to references.
 
 For tools that select a model at runtime, `ctx.NewSet("users")` returns an `*mdd.ObjectSet`. It exposes each record as an `mdd.Object`. When `*User` is registered for the model and implements `mdd.Object`, the interface contains the original `*User`.
 
@@ -296,7 +304,7 @@ See [`tests/meta.yaml`](tests/meta.yaml), [`tests/user.go`](tests/user.go), [`te
 Inside the `app.Execute` callback in **`main.go`**, sets provide creation, filtering, ordering and iteration:
 
 ```go
-for user := range ctx.Users().Filter("type", models.UserTypeAdmin).Order("login").All() {
+for user := range ctx.Users().Filter("type", ctx.UserTypeAdmin()).Order("login").All() {
 	fmt.Println(user.Login())
 }
 
@@ -339,7 +347,7 @@ The Go API also provides `WhereContainsAll`. See the
 [runtime reference](docs/runtime.md) for collection query semantics and driver
 support.
 
-A `set<order>` attribute with a `query` is accessed with `mdd.AttrSet[Order]`, as shown by `User.Orders()` above, or dynamically with `user.NewAttrSet("orders")`. Its placeholders are evaluated against the user. For a predefined user, these methods use the current execution context from the same configuration. Use `ctx.NewAttrSet(user, "orders")` to create an `*mdd.ObjectSet` in an explicit context. Query template placeholders passed to `Set.Query` are evaluated against the application context. See [`tests/query_test.go`](tests/query_test.go) and the [runtime reference](docs/runtime.md) for examples and supported behavior.
+A `set<order>` attribute with a `query` is accessed with `mdd.AttrSet[Order]`, as shown by `User.Orders()` above, or dynamically with `user.NewAttrSet("orders")`. Its placeholders are evaluated against the user and the set uses the user's transaction context. Query template placeholders passed to `Set.Query` are evaluated against the application context. See [`tests/query_test.go`](tests/query_test.go) and the [runtime reference](docs/runtime.md) for examples and supported behavior.
 
 ## Events and validation
 

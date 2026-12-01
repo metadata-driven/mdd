@@ -38,10 +38,10 @@ models:
 		want []string
 	}{
 		{"enums.go", []string{
-			`mdd.Item[Status](Meta, "status.active")`,
+			`mdd.EnumValue[Status](ctx, 1)`,
 			`mdd.RegisterEnum[Category](Meta, "category")`,
-			`mdd.Item[UserRole](Meta, "user.role.admin")`,
-			`mdd.Item[UserPermission](Meta, "user.permission.read")`,
+			`mdd.EnumValue[UserRole](ctx, 1)`,
+			`mdd.EnumValue[UserPermission](ctx, 1)`,
 		}},
 		{"user.go", []string{
 			`mdd.Attr[*Status](u, "status")`,

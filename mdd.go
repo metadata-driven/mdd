@@ -108,31 +108,22 @@ func NewSQLQuery[T any, P interface {
 	return set
 }
 
-// Item returns the shared predefined model or enumeration item at path.
-func Item[T any](cfg meta.Config, path string) *T {
-	if cfg == nil {
-		panic("mdd: metadata is nil")
+// EnumValue returns a metadata-backed enum value of the registered type T.
+// It returns nil when ctx is nil.
+func EnumValue[T any, P interface {
+	*S
+	contextCore() *Context
+}, S any](ctx P, id uint64) *T {
+	if ctx == nil {
+		return nil
 	}
-	node := cfg.Lookup(path)
-	if node == nil || node.Kind() != meta.KindItem || node.Parent() == nil {
-		panic(fmt.Errorf("mdd: %q is not a predefined item", path))
-	}
-	owner := node.Parent()
-	if kind := owner.Kind(); kind != meta.KindModel && kind != meta.KindEnum {
-		panic(fmt.Errorf("mdd: %q is not a model or enum item", path))
-	}
-	item := node.(meta.Item)
-	target := owner.(registrationTarget)
+	core := ctx.contextCore()
 	typ := reflect.TypeFor[T]()
-	s := schemaByConfig(cfg)
-	if existing := target.ModelType(); existing == nil {
-		s.registerObjectType(target, typ)
-	} else if existing != typ {
-		panic(fmt.Errorf("mdd: %s is registered as %v, not %v", target.Path(), existing, typ))
+	enum := core.schema.config.EnumByType(typ)
+	if enum == nil {
+		panic(fmt.Errorf("mdd: unknown enum type %v", typ))
 	}
-	id := storedScalar[uint64](item.ItemID(), item.Path())
-	factory := must(s.factoryFor(target, typ))
-	return any(s.predefinedObject(target, item, id, factory)).(*T)
+	return any(core.enumItem(enum, id)).(*T)
 }
 
 // ID returns the numeric ID, or zero for a nil object or enum item.
@@ -189,7 +180,6 @@ func Attr[T any](obj interface {
 }
 
 // AttrSet returns the typed set described by an object's set attribute.
-// Predefined objects use the current execution context.
 func AttrSet[T any](obj Object, name string) *Set[T] {
 	if nilModel(obj) {
 		return nil

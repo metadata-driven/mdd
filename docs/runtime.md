@@ -29,26 +29,32 @@ go run ./cmd/modelgen ./path/to/models
 
 The generator reuses the existing Go package name, or derives it from the
 directory name. It creates missing model structs, registrations, typed set
-methods on `Context`, accessors, and predefined item variables. It uses
-`enums.go` for enum types and values when there is no existing group to extend.
+methods on `Context`, and attribute accessors. It generates a named method on
+`Context` for each predefined model item and enum value. It uses `enums.go`
+for enum types and methods when there is no existing group to extend.
 The generator also fills in the package setup. It creates missing `Meta`,
 `Context`, and `App` declarations, along with `NewApp() (*App, error)` and
 `(*Context).App() *App`. `NewApp` opens the application using `Meta`, which
 embeds and parses the YAML when generated.
 
 The generator reads declarations across the package, so a method can live in
-a separate file from its model. Existing getter, setter, and enum groups are
-extended in place. Commented-out methods stay disabled.
+a separate file from its model. New predefined model item methods extend the
+group that starts with the model's set accessor on `Context`. Existing
+getter, setter, and enum groups are extended in place. Commented-out methods
+stay disabled.
 New model types get commented examples of `OnNew`, `OnDelete`, `OnCommit`, and
 `OnAfterCommit`. Uncomment a hook and edit it like any hand-written method.
 
 A trailing `// mdd:generated` lets subsequent runs update that declaration.
 When an attribute, set, enum value, or predefined item is removed from the
-metadata, the generator removes the corresponding marked methods or variables.
+metadata, the generator removes the corresponding marked methods.
 It also removes marked registrations for deleted models and enums, and marked
 enum types without a corresponding declaration in the metadata. Remove the
-marker to take ownership of a declaration. Update any callers of removed
-declarations. The generator formats files it edits.
+marker to take ownership of a declaration. When upgrading, use methods such
+as `ctx.CurrencyBTC()` in place of the old item variables. The generator
+removes legacy `mdd.Item` declarations carrying the marker. Manually written
+declarations and callers require the same migration. The generator formats
+files it edits.
 
 The generated API uses the `id` supplied automatically for each model with a
 `set`. A queryable attribute targets a model with a canonical set.
@@ -191,7 +197,8 @@ attribute. Like the object, a bound attribute follows its transaction lifetime.
 `attr.UID()` combines the canonical model path, record ID, and attribute
 name, for example `user-3-name`. Use `ctx.AttrByUID(uid)` to resolve the UID
 inside an execution context. `attr.Writable()` reports whether the field has
-mutable storage. IDs, set attributes, and predefined records are read-only.
+mutable storage. IDs, set attributes, and fields fixed in a predefined item's
+`data` are read-only.
 
 `object.NewAttrSet(name)` builds an `*mdd.ObjectSet` from the attribute's
 metadata query in the object's transaction context. `mdd.AttrSet[T](object, name)`
@@ -207,10 +214,8 @@ referenced field must be stored in its model's primary table. Collections,
 computed query fields and `select` are not supported and cause a panic. The
 chosen driver can impose additional query restrictions.
 
-`object.MDDContext()` returns the base `*mdd.Context`. For predefined model
-items, it looks up the current execution context from the same configuration
-and returns nil when that context is unavailable. Use `ctx.NewAttrSet(object, name)`
-to create an `*mdd.ObjectSet` in an explicit context.
+`object.MDDContext()` returns the object's base `*mdd.Context`. Use
+`ctx.NewAttrSet(object, name)` when the owner belongs to that context.
 
 Metadata stores template expressions as strings. The first `Application.Open`
 for a configuration compiles and caches model `to_title`, `to_description`, and
@@ -622,54 +627,58 @@ func (o *Order) SetPaid(value bool) *Order { return mdd.SetAttr(o, "paid", value
 order.SetPaid(true).SetAmount(42.50)
 ```
 
-Enumerations are immutable objects backed by metadata, not database records.
-Declare a wrapper and its shared values using the same `Item` utility used for
-predefined model objects:
+Enumerations are immutable values backed by metadata. Register the wrapper
+type and look up values through the context:
 
 ```go
 type UserType struct { mdd.EnumItem }
 
-var UserTypeAdmin = mdd.Item[UserType](Meta, "user.type.admin")
+var _ = mdd.RegisterEnum[UserType](Meta, "user.type")
+
+func (ctx *Context) UserTypeAdmin() *UserType { return mdd.EnumValue[UserType](ctx, 1) }
 ```
 
 `EnumItem` is a read-only interface with its own `Meta()` method returning
 `meta.Item`. It provides `ID`, `UID`, `Is`, `Name`, `Title`, `String`,
 `Description`, and `Icon`. Templates can read item data through `Get`.
-`RegisterEnum` registers the wrapper type. `Item` can create a shared enum
-value during startup. The first `Open()` initializes any remaining items of
-registered enums. Reading an enum attribute returns the same pointer from
+The first `Open()` initializes the items of registered enums. Reading an
+enum attribute or calling the named context method returns the same pointer from
 every context using that metadata, so values can be compared with `==`.
 Use `mdd.Attr[mdd.EnumItem]` or `mdd.Attr[[]mdd.EnumItem]` to read registered
 enum references dynamically. Enum IDs in persistent configurations should be
 explicit and stable.
 
 Registrations belong to the specific `meta.Config`. They must be completed
-before the first application opens with that configuration. Run registration,
-early `Item()` calls, and the first `Open()` for each configuration sequentially
+before the first application opens with that configuration. Run registrations
+and the first `Open()` for each configuration sequentially
 during startup, before concurrent use. Registration panics for invalid paths,
 invalid types, or conflicting registrations. The low-level metadata API accepts
 a Go struct type, for example `model.Register(reflect.TypeFor[User]())`. For
-types bound directly through this API, MDD validates the factory when `Item()`
-first uses the type or when `Open()` prepares the schema.
+types bound directly through this API, MDD validates the factory when `Open()`
+prepares the schema.
 
-Predefined model items can be declared as shared references:
+Each predefined model item has a generated method that looks up its effective
+ID in the model's set:
 
 ```go
-var UserSuperAdmin = mdd.Item[User](Meta, "user.super_admin")
+func (ctx *Context) CurrencyBTC() *Currency { return ctx.Currencies().Get(1) }
 ```
 
-Before opening, `Item` provides a shared model pointer with its ID and model
-metadata. The first `Open()` builds the schema and initializes those same
-pointers with attribute data and presentation templates. Each application
-writes the predefined records to its storage when it opens. Existing records
-with the same IDs are overwritten, and unspecified fields get their storage
-defaults. A predefined model object rejects updates and deletion.
+Within one context, `ctx.CurrencyBTC()` and `ctx.Currencies().Get(1)` return
+the same object. Like other model lookups, `Get` constructs or returns a
+cached handle. Reading a field declared in the item's `data` uses metadata
+without opening a driver transaction. Reading an omitted field uses the usual
+lazy load and transaction cache. Omitted fields can be updated through
+ordinary setters.
 
-`mdd` keeps one schema per parsed configuration. The schema owns the
-predefined model and enum objects and their shared read-only context, and the
-schema cache retains the configuration for the life of the process. Each
-application owns its own connections and each request has its own transaction
-context.
+`Object.IsPredefined()` checks whether the object's ID is declared in the
+model's `items`. Both lookup methods above return an object for which this
+method reports true. The check uses metadata alone, and unsaved objects
+without an ID return false.
+
+`mdd` keeps one schema per parsed configuration. The schema retains fixed
+fields and enum values. Each application owns its connections, and each
+execution context owns its model objects and transactions.
 
 `Set.FindBy` returns nil when no record matches. `First` and `Last` use the
 query's ordering, limit and offset. `FindOrAdd` returns the first match or
@@ -735,10 +744,11 @@ The example uses memory storage, so its data lasts only for the life of the
 application. Its configuration is a runnable subset of the larger metadata
 example in `meta/testdata/config.yaml`.
 
-Predefined items are initialized per source; the file driver is excluded
-because its commits are not atomic. Driver `Set` creates a record with the
-specified ID when needed and updates only the supplied fields, including for
-secondary sources.
+On each application open, predefined records are initialized per source.
+Driver `Set` creates a record with the specified ID when needed and updates
+only fields explicitly supplied in `data`, including in secondary sources.
+Other fields keep their values on existing records and receive storage defaults
+on insertion. The ordinary model API protects predefined records from deletion.
 
 `Set.Page` returns the driver's continuation offset. MySQL's driver supports
 continuation only when ordering by ID; the runtime rejects other MySQL ordering
@@ -748,9 +758,7 @@ stored as JSON arrays of base64 strings and read as `[][]byte`. Boolean, JSON,
 and file collections are not supported. SQLite and MySQL expose JSON numbers as `json.Number` when
 reading raw values to preserve their precision.
 
-An existing item ID is treated as already initialized; its values and identity
-are not checked against the configuration. Reserve configured IDs for those
-items when using persistent storage.
+Reserve predefined IDs for their declared items when using persistent storage.
 
 `Object.Get` reads the driver row, including binary byte slices. Files are
 returned as lazy readers.

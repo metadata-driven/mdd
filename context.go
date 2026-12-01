@@ -48,7 +48,6 @@ type Context struct {
 	commitWritten map[*object]bool // Also records which objects are queued.
 	committing    bool
 	afterCommit   bool
-	constant      bool
 }
 
 type webContext interface {
@@ -113,9 +112,6 @@ func (ctx *Context) transaction(db *driver.Database) driver.Transaction {
 }
 
 func (ctx *Context) checkWritable() {
-	if ctx.constant {
-		panic("mdd: a predefined object has no transaction context")
-	}
 	check(ctx.Err())
 	if ctx.afterCommit {
 		panic("mdd: the current context cannot change data during OnAfterCommit")
@@ -191,9 +187,6 @@ func (ctx *Context) track(obj *object) {
 }
 
 func (ctx *Context) txGet(tab *metaTable, obj *object) driver.DataObject {
-	if ctx.constant {
-		panic("mdd: a predefined object has no transaction context")
-	}
 	check(ctx.Err())
 	newObject := obj.id == 0
 	ctx.flush()
@@ -401,14 +394,7 @@ func (ctx *Context) rollback() {
 func (ctx *Context) newObject(tab *metaTable, id uint64) *object {
 	if id == 0 {
 		ctx.checkWritable()
-	}
-	if id != 0 {
-		if obj := ctx.schema.predefined[predefinedKey{tab.Model, id}]; obj != nil {
-			return obj.objectCore()
-		}
-		if ctx.constant {
-			panic(fmt.Errorf("mdd: %s-%d is not a predefined object", tab.Model.Path(), id))
-		}
+	} else {
 		if obj := ctx.objects[objectKey{tab, id}]; obj != nil {
 			return obj
 		}
@@ -449,11 +435,11 @@ func (ctx *Context) AttrByUID(uid string) *Attribute {
 }
 
 func (ctx *Context) enumItem(enum meta.Enum, id uint64) EnumItem {
-	obj := ctx.schema.predefined[predefinedKey{enum, id}]
+	obj := ctx.schema.enumItems[enum][id]
 	if obj == nil {
 		panic(fmt.Errorf("mdd: %s has no item with ID %d", enum.Path(), id))
 	}
-	return obj.(EnumItem)
+	return obj
 }
 
 // FormValue returns the first value for name from the request's form or URL query.

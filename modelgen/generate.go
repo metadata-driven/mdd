@@ -110,14 +110,21 @@ func (d *declaration) obsolete(cfg meta.Config) bool {
 			return false
 		}
 		switch d.file.runtimeName(call.Fun) {
-		case "Attr", "AttrSet", "SetAttr", "ID", "Ctx", "NewSet":
+		case "Attr", "AttrSet", "SetAttr", "ID", "Ctx", "NewSet", "EnumValue":
 			return true
+		}
+		if d.key.receiver == "Context" && len(call.Args) == 1 {
+			get, ok := call.Fun.(*ast.SelectorExpr)
+			id, literal := call.Args[0].(*ast.BasicLit)
+			if ok && get.Sel.Name == "Get" && literal && id.Kind == token.INT {
+				set, ok := get.X.(*ast.CallExpr)
+				return ok && len(set.Args) == 0
+			}
 		}
 	case token.VAR:
 		switch d.call.name {
 		case "Item":
-			node := cfg.Lookup(d.call.path)
-			return node == nil || node.Kind() != meta.KindItem || node.Path() != d.call.path
+			return true
 		case "RegisterEnum":
 			return cfg.LookupEnum(d.call.path) == nil
 		case "RegisterModel":

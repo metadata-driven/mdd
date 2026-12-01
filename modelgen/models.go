@@ -143,39 +143,38 @@ func (g *generator) enums(enums []meta.Enum) error {
 	}
 	for _, enum := range enums {
 		name := g.names[enum.Path()]
-		if len(enum.Items()) == 0 {
-			if err := g.group(file, token.VAR, false, nil, bindingMember("_", name, "RegisterEnum", enum.Path())); err != nil {
-				return err
-			}
+		if err := g.group(file, token.VAR, false, nil, bindingMember("_", name, "RegisterEnum", enum.Path())); err != nil {
+			return err
 		}
-		if err := g.items(file, enum, name, enum.Items()); err != nil {
+		items := itemMethods(name, "", enum.Items())
+		if err := g.group(file, token.FUNC, false, accessorGroup("Context", items, false), items...); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (g *generator) items(file *sourceFile, owner meta.Node, name string, items []meta.Item) error {
-	var values []member
+func itemMethods(name, setMethod string, items []meta.Item) []member {
+	methods := make([]member, 0, len(items))
 	for _, item := range items {
-		m := bindingMember(name+goName(item.Name()), name, "Item", item.Path())
-		if ds := g.pkg.calls[m.call]; len(ds) == 1 && ds[0].key.name != "_" {
-			// Existing code can choose a public name for an item.
-			m.key = ds[0].key
-		}
-		values = append(values, m)
+		method := name + goName(item.Name())
+		methods = append(methods, methodMember("Context", method, item.Path(), func(f *sourceFile) string {
+			ctx := f.localName("ctx")
+			if setMethod != "" {
+				return fmt.Sprintf("func (%s *Context) %s() *%s { return %s.%s().Get(%v) }",
+					ctx, method, name, ctx, setMethod, item.ItemID())
+			}
+			return fmt.Sprintf("func (%s *Context) %s() *%s { return %s[%s](%s, %v) }",
+				ctx, method, name, f.qualify(runtimeImport, "EnumValue"), name, ctx, item.ItemID())
+		}))
 	}
-	matches := func(d *declaration) bool {
-		if d.call.name != "Item" || d.target != name {
-			return false
-		}
-		dot := strings.LastIndexByte(d.call.path, '.')
-		return dot >= 0 && d.call.path[:dot] == owner.Path()
-	}
-	return g.group(file, token.VAR, len(values) > 1, matches, values...)
+	return methods
 }
 
 func (g *generator) model(model meta.Model) error {
+	if model.SetName() == "" && len(model.Items()) > 0 {
+		return fmt.Errorf("%s: predefined items require a model set", model.Path())
+	}
 	name := g.names[model.Path()]
 	filename := model.Name() + ".go"
 	if constrainedFilename(filename) || strings.HasSuffix(filename, "_test.go") {
@@ -198,19 +197,26 @@ func (g *generator) model(model meta.Model) error {
 		return err
 	}
 	if set := model.SetName(); set != "" {
-		if method := goName(set); method == "Context" || method == "MDDApp" || method == "NewAttrSet" || method == "AttrByUID" {
+		method := goName(set)
+		if method == "Context" || method == "MDDApp" || method == "NewAttrSet" || method == "AttrByUID" {
 			return fmt.Errorf("%s: set %q conflicts with the embedded mdd.Context API", model.Path(), set)
 		}
-		m := methodMember("Context", goName(set), model.Path()+" set", func(f *sourceFile) string {
+		setMember := methodMember("Context", method, model.Path()+" set", func(f *sourceFile) string {
 			ctx := f.localName("ctx")
-			return fmt.Sprintf("func (%s *Context) %s() *%s[%s] { return %s[%s](%s) }", ctx, goName(set), f.qualify(runtimeImport, "Set"), name, f.qualify(runtimeImport, "NewSet"), name, ctx)
+			return fmt.Sprintf("func (%s *Context) %s() *%s[%s] { return %s[%s](%s) }", ctx, method, f.qualify(runtimeImport, "Set"), name, f.qualify(runtimeImport, "NewSet"), name, ctx)
 		})
-		if err := g.group(file, token.FUNC, false, nil, m); err != nil {
+		items := itemMethods(name, method, model.Items())
+		var matches func(*declaration) bool
+		if ds := g.pkg.symbols[setMember.key]; len(ds) == 1 && ds[0].kind == token.FUNC {
+			anchor := ds[0]
+			isItem := accessorGroup("Context", items, false)
+			matches = func(d *declaration) bool {
+				return d == anchor || d.file == anchor.file && d.start() > anchor.start() && isItem(d)
+			}
+		}
+		if err := g.group(file, token.FUNC, false, matches, append([]member{setMember}, items...)...); err != nil {
 			return err
 		}
-	}
-	if err := g.items(file, model, name, model.Items()); err != nil {
-		return err
 	}
 	initial, _ := utf8.DecodeRuneInString(name)
 	receiver := string(unicode.ToLower(initial))
@@ -259,7 +265,7 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 		}
 		method := goName(attr.Name())
 		switch method {
-		case "Object", "MDDContext", "Attr", "Attrs", "NewAttrSet", "Set":
+		case "Object", "MDDContext", "Attr", "Attrs", "NewAttrSet", "Set", "IsPredefined":
 			return fmt.Errorf("%s: accessor %s conflicts with the embedded mdd.Object API", attr.Path(), method)
 		}
 		info := attr.Type()
@@ -373,7 +379,7 @@ func goName(name string) string {
 			continue
 		}
 		switch part {
-		case "api", "css", "gbp", "eur", "html", "http", "https", "id", "ip", "json", "mdd", "sql", "ui", "uid", "url", "usd", "uuid", "xml":
+		case "api", "btc", "css", "gbp", "eur", "html", "http", "https", "id", "ip", "json", "mdd", "sql", "ui", "uid", "url", "usd", "uuid", "xml":
 			result.WriteString(strings.ToUpper(part))
 		default:
 			first, size := utf8.DecodeRuneInString(part)

@@ -296,9 +296,9 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 			panic(fmt.Errorf("mdd: %s references a model; use mdd.Object", attr.Path()))
 		}
 		var tab *metaTable
-		if dynamicObject || ctx.constant {
+		if dynamicObject {
 			tab = ctx.schema.tables[info.Target.Path()]
-			if tab == nil || (!dynamicObject && tab.Model.ModelType() != element.Elem()) {
+			if tab == nil {
 				panic(fmt.Errorf("mdd: %s references a different model type", attr.Path()))
 			}
 		} else {

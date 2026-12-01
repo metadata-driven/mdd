@@ -18,7 +18,7 @@ func (ctx *Context) UserByID(id uint64) *User {
 	return ctx.Users().Get(id)
 }
 
-var UserSuperAdmin = mdd.Item[User](Meta, "user.super_admin")
+func (ctx *Context) UserSuperAdmin() *User { return ctx.Users().Get(1) }
 
 func (u *User) Context() *Context              { return mdd.Ctx[Context](u) }
 func (u *User) ID() uint64                     { return mdd.ID(u) }
@@ -64,9 +64,18 @@ func (u *User) Orders() *mdd.Set[Order]          { return mdd.AttrSet[Order](u, 
 func (u *User) RecentOrders() *mdd.Set[Order]    { return mdd.AttrSet[Order](u, "recent_orders") }
 func (u *User) PreferredOrders() *mdd.Set[Order] { return mdd.AttrSet[Order](u, "preferred_orders") }
 
-func (u *User) IsAdmin() bool { return u.Type() == UserTypeAdmin }
-func (u *User) IsUser() bool  { return u.Type() == UserTypeUser }
-func (u *User) IsGuest() bool { return u.Type() == UserTypeGuest }
+func (u *User) IsAdmin() bool {
+	kind := u.Type()
+	return kind != nil && kind == u.Context().UserTypeAdmin()
+}
+func (u *User) IsUser() bool {
+	kind := u.Type()
+	return kind != nil && kind == u.Context().UserTypeUser()
+}
+func (u *User) IsGuest() bool {
+	kind := u.Type()
+	return kind != nil && kind == u.Context().UserTypeGuest()
+}
 
 func (u *User) OnCommit() {
 	if u == nil {

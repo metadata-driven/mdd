@@ -25,16 +25,10 @@ type schema struct {
 	tables         map[string]*metaTable
 	tablesBySet    map[[2]string]*metaTable // Keyed by set name and source name.
 	prepared       bool
-	ctx            *Context
-	predefined     map[predefinedKey]objectValue
+	enumItems      map[meta.Enum]map[uint64]EnumItem
 	factories      map[reflect.Type]objectFactory
 	queries        sync.Map
 	queryTemplates *templateCache
-}
-
-type predefinedKey struct {
-	owner meta.Node
-	id    uint64
 }
 
 // Configurations are registered and prepared during startup.
@@ -45,11 +39,9 @@ func schemaByConfig(config meta.Config) *schema {
 		return s
 	}
 	s := &schema{
-		config:     config,
-		predefined: make(map[predefinedKey]objectValue),
-		factories:  make(map[reflect.Type]objectFactory),
+		config:    config,
+		factories: make(map[reflect.Type]objectFactory),
 	}
-	s.ctx = &Context{schema: s, constant: true}
 	schemas[config] = s
 	return s
 }
@@ -71,7 +63,7 @@ func (s *schema) prepare() error {
 	if err := s.warmTemplates(); err != nil {
 		return err
 	}
-	if err := s.preparePredefined(); err != nil {
+	if err := s.prepareEnums(); err != nil {
 		return err
 	}
 	s.prepared = true
@@ -106,50 +98,8 @@ func (s *schema) factoryFor(owner meta.Node, typ reflect.Type) (objectFactory, e
 	return factory, nil
 }
 
-func (s *schema) predefinedObject(owner meta.Node, item meta.Item, id uint64, factory objectFactory) objectValue {
-	key := predefinedKey{owner, id}
-	if obj := s.predefined[key]; obj != nil {
-		return obj
-	}
-	if s.prepared {
-		panic(fmt.Errorf("mdd: %s-%d is not a predefined object", owner.Path(), id))
-	}
-	isEnum := owner.Kind() == meta.KindEnum
-	if isEnum && id == 0 {
-		panic(fmt.Errorf("mdd: %s has an invalid zero ID", item.Path()))
-	}
-	obj := factory.newObject()
-	obj.ctx, obj.item, obj.id, obj.loaded = s.ctx, item, id, isEnum
-	s.predefined[key] = obj.self
-	return obj.self
-}
-
-func (s *schema) preparePredefined() error {
-	rows := make(map[predefinedKey]driver.DataObject)
-	for _, row := range s.items {
-		key := predefinedKey{row.model, row.id}
-		data := rows[key]
-		if data == nil {
-			data = make(driver.DataObject)
-			rows[key] = data
-		}
-		tab := s.tables[row.model.Name()]
-		for name, value := range row.values {
-			attr := tab.Attrs[name]
-			if attr.Type().IsFile() {
-				data[name] = value
-			} else {
-				data[name] = driver.Cast(value, attr.column.Type, false)
-			}
-		}
-	}
-	for _, model := range s.config.Models() {
-		factory := s.tables[model.Name()].factory
-		for _, item := range model.Items() {
-			id := storedScalar[uint64](item.ItemID(), item.Path())
-			s.predefinedObject(model, item, id, factory)
-		}
-	}
+func (s *schema) prepareEnums() error {
+	s.enumItems = make(map[meta.Enum]map[uint64]EnumItem)
 	for _, enum := range s.config.Enums() {
 		typ := enum.ModelType()
 		if typ == nil {
@@ -159,20 +109,13 @@ func (s *schema) preparePredefined() error {
 		if err != nil {
 			return fmt.Errorf("schema: enum %s: %w", enum.Path(), err)
 		}
+		items := make(map[uint64]EnumItem)
 		for _, item := range enum.Items() {
-			id := storedScalar[uint64](item.ItemID(), item.Path())
-			s.predefinedObject(enum, item, id, factory)
+			obj := factory.newObject()
+			obj.item, obj.id = item, s.itemIDs[item.Path()]
+			items[obj.id] = obj.self.(EnumItem)
 		}
-	}
-	for key, data := range rows {
-		tab := s.tables[key.owner.Name()]
-		for name, attr := range tab.Attrs {
-			if _, ok := data[name]; !ok && attr.column != nil {
-				data[name] = driver.Cast(nil, attr.column.Type, false)
-			}
-		}
-		obj := s.predefined[key].objectCore()
-		obj.tab, obj.data, obj.loaded = tab, data, true
+		s.enumItems[enum] = items
 	}
 	return nil
 }
@@ -446,6 +389,7 @@ type metaTable struct {
 	Database    *driver.Database
 	Table       *driver.Table
 	Attrs       map[string]*metaAttribute
+	items       map[uint64]driver.DataObject // Fields fixed by metadata for each predefined ID.
 	factory     objectFactory
 	storage     []*metaTable
 	created     *metaAttribute
@@ -480,7 +424,6 @@ type schemaItem struct {
 	table  *driver.Table
 	id     uint64
 	values driver.DataObject
-	model  meta.Model
 }
 
 func (s *schema) convert() (err error) {
@@ -742,7 +685,15 @@ func (s *schema) convertModel(model meta.Model) error {
 			tab.storage = append(tab.storage, storage)
 		}
 	}
-	for _, item := range model.Items() {
+	items := model.Items()
+	if len(items) != 0 {
+		tab.items = make(map[uint64]driver.DataObject, len(items))
+	}
+	for _, item := range items {
+		id := s.itemIDs[item.Path()]
+		data := item.Data()
+		fields := make(driver.DataObject, len(data))
+		tab.items[id] = fields
 		rows := map[string]driver.DataObject{}
 		for _, db := range s.databases {
 			storage := s.tablesBySet[[2]string{setName, db.Name}]
@@ -753,29 +704,25 @@ func (s *schema) convertModel(model meta.Model) error {
 		if len(rows) == 0 {
 			return fmt.Errorf("schema: %s has no storage source", item.Path())
 		}
-		for key, val := range item.Data() {
+		for key, val := range data {
 			attr := tab.Attrs[key]
-			if attr == nil || attr.Type().Set {
+			if attr == nil || attr.column == nil {
 				return fmt.Errorf("schema: %s has invalid field %q", item.Path(), key)
 			}
 			val, err := s.itemValue(attr, val)
 			if err != nil {
 				return err
 			}
-			for _, db := range s.databases {
-				storage := s.tablesBySet[[2]string{setName, db.Name}]
-				if storage != nil && columnByName(storage.Table, key) != nil {
-					if rows[db.Name] == nil {
-						rows[db.Name] = driver.DataObject{}
-					}
-					rows[db.Name][key] = val
-				}
+			rows[attr.table.SourceName][key] = val
+			if !attr.Type().IsFile() {
+				val = driver.Cast(val, attr.column.Type, false)
 			}
+			fields[key] = val
 		}
 		for _, db := range s.databases {
 			if values, ok := rows[db.Name]; ok {
 				table := s.tablesBySet[[2]string{setName, db.Name}].Table
-				s.items = append(s.items, schemaItem{source: db.Name, table: table, id: s.itemIDs[item.Path()], values: values, model: model})
+				s.items = append(s.items, schemaItem{source: db.Name, table: table, id: id, values: values})
 			}
 		}
 	}

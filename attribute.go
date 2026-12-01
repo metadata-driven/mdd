@@ -27,7 +27,8 @@ func (a *Attribute) UID() string {
 func (a *Attribute) Writable() bool {
 	owner := a.owner
 	attr := owner.tab.Attrs[a.meta.Name()]
-	return owner.ctx != nil && !owner.ctx.constant && attr.column != nil && a.meta.Name() != "id"
+	_, fixed := owner.tab.items[owner.id][a.meta.Name()]
+	return owner.ctx != nil && attr.column != nil && a.meta.Name() != "id" && !fixed
 }
 
 // Value reads a stored attribute with the same representation as Object.Get.
@@ -40,8 +41,7 @@ func (a *Attribute) SetValue(value any) {
 	a.owner.modelObject().Set(a.meta.Name(), value)
 }
 
-// ObjectSet creates a query for a set attribute. Predefined objects use the
-// current execution context from the same configuration.
+// ObjectSet creates a query for a set attribute in the owner's context.
 func (a *Attribute) ObjectSet() *ObjectSet {
 	return a.owner.modelObject().NewAttrSet(a.meta.Name())
 }

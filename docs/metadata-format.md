@@ -376,7 +376,7 @@ models:
 | `attrs` | Ordered attribute declarations. |
 | `enums` | Ordered enum declarations scoped to this model. |
 | `indexes` | Ordered compound or external index declarations. |
-| `items` | Ordered predefined, read-only elements. |
+| `items` | Ordered predefined records with fields fixed by metadata. |
 
 `set`, `set_title`, `set_description`, and `set_icon` are ordinary model
 properties. They do not create a nested or synthetic metadata object. An editor
@@ -730,10 +730,10 @@ enums may reuse the same IDs. A readable enum assignment is resolved by `name`,
 while a storage adapter persists the effective ID.
 
 For a predefined model item, the effective ID supplies the unsigned 64-bit
-record identifier. It must be unique in the model's canonical set. The parser
-can detect collisions between declared items. A source adapter must also reject
-a conflicting existing row during bootstrap. Normalized item metadata exposes
-the effective ID even when the raw YAML omitted the `id` key.
+record identifier. It must be unique in the model's canonical set. Reserve
+these IDs in persistent storage. Bootstrap uses an existing record with the
+same ID as the predefined item. Normalized item metadata exposes the effective
+ID even when the raw YAML omitted the `id` key.
 
 ## Enumerations
 
@@ -930,8 +930,9 @@ the query result must be compatible with the declared `set<T>` type.
 
 ## Predefined items
 
-`items` at model level declares elements created with the model and treated as
-read-only by ordinary application operations:
+`items` on a set-backed model declares records identified by stable IDs. A
+named item resolves to the same record as a lookup by its ID in the model's
+set within the active application context.
 
 ```yaml
 items:
@@ -948,9 +949,17 @@ items:
 ```
 
 The metadata path is `user.super_admin`. Its explicit `id` is both the stable
-item ID and the value of the model identifier. The `data` object supplies the
-remaining attribute values. The explicit ID preserves its identity when the
-item moves within the sequence.
+item ID and the value of the model identifier. The explicit ID preserves its
+identity when the item moves within the sequence.
+
+Bootstrap inserts the record when needed and writes only the attributes
+present in `data`, in their respective sources. For an existing record,
+omitted attributes retain their stored values. On insertion they receive their
+storage defaults. The runtime may read attributes declared in `data` directly
+from metadata. Those attributes and the ID are read-only. Application
+operations can read and update omitted attributes through the model's normal
+storage and transaction rules. Predefined records are protected from deletion
+through the ordinary model API.
 
 Enum values are short in an assignment because the target attribute supplies
 the enum context:
