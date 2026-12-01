@@ -124,9 +124,11 @@ func (d *declaration) obsolete(cfg meta.Config) bool {
 	case token.VAR:
 		switch d.call.name {
 		case "Item":
-			return true
+			node := cfg.Lookup(d.call.path)
+			return node == nil || node.Kind() != meta.KindItem || node.Path() != d.call.path || node.Parent().Kind() != meta.KindEnum
 		case "RegisterEnum":
-			return cfg.LookupEnum(d.call.path) == nil
+			enum := cfg.LookupEnum(d.call.path)
+			return enum == nil || len(enum.Items()) > 0
 		case "RegisterModel":
 			return cfg.LookupModel(d.call.path) == nil
 		}

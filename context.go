@@ -434,14 +434,6 @@ func (ctx *Context) AttrByUID(uid string) *Attribute {
 	return nil
 }
 
-func (ctx *Context) enumItem(enum meta.Enum, id uint64) EnumItem {
-	obj := ctx.schema.enumItems[enum][id]
-	if obj == nil {
-		panic(fmt.Errorf("mdd: %s has no item with ID %d", enum.Path(), id))
-	}
-	return obj
-}
-
 // FormValue returns the first value for name from the request's form or URL query.
 // It parses each new request on first access and panics if parsing fails.
 // A missing value or request returns an empty string.

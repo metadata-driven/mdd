@@ -108,22 +108,33 @@ func NewSQLQuery[T any, P interface {
 	return set
 }
 
-// EnumValue returns a metadata-backed enum value of the registered type T.
-// It returns nil when ctx is nil.
-func EnumValue[T any, P interface {
-	*S
-	contextCore() *Context
-}, S any](ctx P, id uint64) *T {
-	if ctx == nil {
-		return nil
+// Item returns the shared enum item at path and registers T if needed.
+func Item[T any](cfg meta.Config, path string) *T {
+	if cfg == nil {
+		panic("mdd: metadata is nil")
 	}
-	core := ctx.contextCore()
+	node := cfg.Lookup(path)
+	if node == nil || node.Kind() != meta.KindItem || node.Parent() == nil || node.Parent().Kind() != meta.KindEnum {
+		panic(fmt.Errorf("mdd: %q is not an enum item", path))
+	}
+	item := node.(meta.Item)
+	enum := node.Parent().(meta.Enum)
+	id := storedScalar[uint64](item.ItemID(), item.Path())
+	if id == 0 {
+		panic(fmt.Errorf("mdd: %s has an invalid zero ID", item.Path()))
+	}
+	s := schemaByConfig(cfg)
 	typ := reflect.TypeFor[T]()
-	enum := core.schema.config.EnumByType(typ)
-	if enum == nil {
-		panic(fmt.Errorf("mdd: unknown enum type %v", typ))
+	if existing := enum.ModelType(); existing == nil {
+		s.registerObjectType(enum, typ)
+	} else if existing != typ {
+		panic(fmt.Errorf("mdd: %s is registered as %v, not %v", enum.Path(), existing, typ))
 	}
-	return any(core.enumItem(enum, id)).(*T)
+	if s.prepared {
+		return any(s.enumItem(enum, id)).(*T)
+	}
+	factory := must(s.factoryFor(enum, typ))
+	return any(s.ensureEnumItem(enum, item, id, factory)).(*T)
 }
 
 // ID returns the numeric ID, or zero for a nil object or enum item.

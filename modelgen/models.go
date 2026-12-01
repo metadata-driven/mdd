@@ -143,29 +143,42 @@ func (g *generator) enums(enums []meta.Enum) error {
 	}
 	for _, enum := range enums {
 		name := g.names[enum.Path()]
-		if err := g.group(file, token.VAR, false, nil, bindingMember("_", name, "RegisterEnum", enum.Path())); err != nil {
-			return err
-		}
-		items := itemMethods(name, "", enum.Items())
-		if err := g.group(file, token.FUNC, false, accessorGroup("Context", items, false), items...); err != nil {
+		if err := g.enumItems(file, enum, name); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func itemMethods(name, setMethod string, items []meta.Item) []member {
+func (g *generator) enumItems(file *sourceFile, enum meta.Enum, name string) error {
+	items := enum.Items()
+	if len(items) == 0 {
+		return g.group(file, token.VAR, false, nil, bindingMember("_", name, "RegisterEnum", enum.Path()))
+	}
+	values := make([]member, 0, len(items))
+	for _, item := range items {
+		m := bindingMember(name+goName(item.Name()), name, "Item", item.Path())
+		if ds := g.pkg.calls[m.call]; len(ds) == 1 && ds[0].key.name != "_" {
+			// Keep the public name of an existing binding.
+			m.key = ds[0].key
+		}
+		values = append(values, m)
+	}
+	matches := func(d *declaration) bool {
+		dot := strings.LastIndexByte(d.call.path, '.')
+		return d.call.name == "Item" && d.target == name && dot >= 0 && d.call.path[:dot] == enum.Path()
+	}
+	return g.group(file, token.VAR, len(values) > 1, matches, values...)
+}
+
+func modelItemMethods(name, setMethod string, items []meta.Item) []member {
 	methods := make([]member, 0, len(items))
 	for _, item := range items {
 		method := name + goName(item.Name())
 		methods = append(methods, methodMember("Context", method, item.Path(), func(f *sourceFile) string {
 			ctx := f.localName("ctx")
-			if setMethod != "" {
-				return fmt.Sprintf("func (%s *Context) %s() *%s { return %s.%s().Get(%v) }",
-					ctx, method, name, ctx, setMethod, item.ItemID())
-			}
-			return fmt.Sprintf("func (%s *Context) %s() *%s { return %s[%s](%s, %v) }",
-				ctx, method, name, f.qualify(runtimeImport, "EnumValue"), name, ctx, item.ItemID())
+			return fmt.Sprintf("func (%s *Context) %s() *%s { return %s.%s().Get(%v) }",
+				ctx, method, name, ctx, setMethod, item.ItemID())
 		}))
 	}
 	return methods
@@ -205,7 +218,7 @@ func (g *generator) model(model meta.Model) error {
 			ctx := f.localName("ctx")
 			return fmt.Sprintf("func (%s *Context) %s() *%s[%s] { return %s[%s](%s) }", ctx, method, f.qualify(runtimeImport, "Set"), name, f.qualify(runtimeImport, "NewSet"), name, ctx)
 		})
-		items := itemMethods(name, method, model.Items())
+		items := modelItemMethods(name, method, model.Items())
 		var matches func(*declaration) bool
 		if ds := g.pkg.symbols[setMember.key]; len(ds) == 1 && ds[0].kind == token.FUNC {
 			anchor := ds[0]

@@ -180,7 +180,7 @@ func (u *User) OnCommit() {
 }
 ```
 
-**`models/user_type.go`** defines context methods for the enum values.
+**`models/user_type.go`** defines the enum type and its package variables.
 
 ```go
 package models
@@ -189,12 +189,13 @@ import "github.com/metadata-driven/mdd"
 
 type UserType struct{ mdd.EnumItem }
 
-var _ = mdd.RegisterEnum[UserType](Meta, "user.type")
-
-func (ctx *Context) UserTypeAdmin() *UserType { return mdd.EnumValue[UserType](ctx, 1) }
-func (ctx *Context) UserTypeCustomer() *UserType { return mdd.EnumValue[UserType](ctx, 2) }
+var (
+	UserTypeAdmin    = mdd.Item[UserType](Meta, "user.type.admin")
+	UserTypeCustomer = mdd.Item[UserType](Meta, "user.type.customer")
+)
 ```
 
+`mdd.Item` registers the enum type if needed and returns its shared value.
 Enum values support pointer comparison and expose metadata through methods
 such as `Title()` and `Icon()`.
 
@@ -242,14 +243,14 @@ func main() {
 
 	err = app.Execute(nil, func(ctx *models.Context) {
 		alice := ctx.Users().Add().
-			SetLogin("alice").SetName("Alice").SetType(ctx.UserTypeAdmin())
+			SetLogin("alice").SetName("Alice").SetType(models.UserTypeAdmin)
 		ctx.Orders().Add().SetUser(alice).SetAmount(42.50)
 
-		fmt.Println(alice.String())                     // @alice (Alice)
-		fmt.Println(alice.Icon())                       // ⭐
-		fmt.Println(alice.Type().Title())               // Administrator
-		fmt.Println(alice.Type() == ctx.UserTypeAdmin()) // true
-		fmt.Println(alice.Orders().Count())             // 1
+		fmt.Println(alice.String())                       // @alice (Alice)
+		fmt.Println(alice.Icon())                         // ⭐
+		fmt.Println(alice.Type().Title())                 // Administrator
+		fmt.Println(alice.Type() == models.UserTypeAdmin) // true
+		fmt.Println(alice.Orders().Count())               // 1
 	})
 	if err != nil {
 		slog.Error("run transaction", "err", err)
@@ -284,10 +285,13 @@ and rollbacks.
 
 Embed `mdd.Object` in model types and use `mdd.Attr[T]` and `mdd.SetAttr` to implement accessors. `mdd.Ctx[Context]` gives a model its typed application context, and `mdd.ID` provides a nil-safe ID helper for a model pointer. Setters return the model, allowing calls to be chained.
 
-Enums embed `mdd.EnumItem`. The generator exposes named model items and enum
-values as methods on `Context`. A model item method looks up the record by ID
-in its set. Fields declared in the item's `data` are read directly from
-metadata. The other fields can be read and updated through storage.
+Enums embed `mdd.EnumItem` and expose their values as package variables.
+The generator adds a method on `Context` for each predefined model item.
+The method looks up the record by ID in its set. Fields declared in the
+item's `data` are read directly from metadata. The other fields can be read
+and updated through storage.
+`object.IsPredefined()` checks whether the object's ID appears in the
+model's `items`.
 
 Objects belong to their transaction context. Pass IDs between `Execute`
 calls and look up the object again in the new context. `Get(id)` creates a
@@ -304,7 +308,7 @@ See [`tests/meta.yaml`](tests/meta.yaml), [`tests/user.go`](tests/user.go), [`te
 Inside the `app.Execute` callback in **`main.go`**, sets provide creation, filtering, ordering and iteration:
 
 ```go
-for user := range ctx.Users().Filter("type", ctx.UserTypeAdmin()).Order("login").All() {
+for user := range ctx.Users().Filter("type", models.UserTypeAdmin).Order("login").All() {
 	fmt.Println(user.Login())
 }
 

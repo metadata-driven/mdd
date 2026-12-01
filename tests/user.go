@@ -64,18 +64,9 @@ func (u *User) Orders() *mdd.Set[Order]          { return mdd.AttrSet[Order](u, 
 func (u *User) RecentOrders() *mdd.Set[Order]    { return mdd.AttrSet[Order](u, "recent_orders") }
 func (u *User) PreferredOrders() *mdd.Set[Order] { return mdd.AttrSet[Order](u, "preferred_orders") }
 
-func (u *User) IsAdmin() bool {
-	kind := u.Type()
-	return kind != nil && kind == u.Context().UserTypeAdmin()
-}
-func (u *User) IsUser() bool {
-	kind := u.Type()
-	return kind != nil && kind == u.Context().UserTypeUser()
-}
-func (u *User) IsGuest() bool {
-	kind := u.Type()
-	return kind != nil && kind == u.Context().UserTypeGuest()
-}
+func (u *User) IsAdmin() bool { return u.Type() == UserTypeAdmin }
+func (u *User) IsUser() bool  { return u.Type() == UserTypeUser }
+func (u *User) IsGuest() bool { return u.Type() == UserTypeGuest }
 
 func (u *User) OnCommit() {
 	if u == nil {

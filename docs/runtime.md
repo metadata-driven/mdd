@@ -30,8 +30,9 @@ go run ./cmd/modelgen ./path/to/models
 The generator reuses the existing Go package name, or derives it from the
 directory name. It creates missing model structs, registrations, typed set
 methods on `Context`, and attribute accessors. It generates a named method on
-`Context` for each predefined model item and enum value. It uses `enums.go`
-for enum types and methods when there is no existing group to extend.
+`Context` for each predefined model item and a package variable for each enum
+value. It uses `enums.go` for enum types and values when there is no existing
+group to extend.
 The generator also fills in the package setup. It creates missing `Meta`,
 `Context`, and `App` declarations, along with `NewApp() (*App, error)` and
 `(*Context).App() *App`. `NewApp` opens the application using `Meta`, which
@@ -47,14 +48,14 @@ New model types get commented examples of `OnNew`, `OnDelete`, `OnCommit`, and
 
 A trailing `// mdd:generated` lets subsequent runs update that declaration.
 When an attribute, set, enum value, or predefined item is removed from the
-metadata, the generator removes the corresponding marked methods.
+metadata, the generator removes the corresponding marked methods or variables.
 It also removes marked registrations for deleted models and enums, and marked
 enum types without a corresponding declaration in the metadata. Remove the
 marker to take ownership of a declaration. When upgrading, use methods such
-as `ctx.CurrencyBTC()` in place of the old item variables. The generator
-removes legacy `mdd.Item` declarations carrying the marker. Manually written
-declarations and callers require the same migration. The generator formats
-files it edits.
+as `ctx.CurrencyBTC()` in place of the old predefined model variables. The
+generator removes marked `mdd.Item` declarations for model records. Update
+hand-written model declarations and callers to use the context methods. The
+generator formats files it edits.
 
 The generated API uses the `id` supplied automatically for each model with a
 `set`. A queryable attribute targets a model with a canonical set.
@@ -627,30 +628,30 @@ func (o *Order) SetPaid(value bool) *Order { return mdd.SetAttr(o, "paid", value
 order.SetPaid(true).SetAmount(42.50)
 ```
 
-Enumerations are immutable values backed by metadata. Register the wrapper
-type and look up values through the context:
+Enumerations are immutable values backed by metadata. Define the wrapper
+type and declare each value as a package variable:
 
 ```go
 type UserType struct { mdd.EnumItem }
 
-var _ = mdd.RegisterEnum[UserType](Meta, "user.type")
-
-func (ctx *Context) UserTypeAdmin() *UserType { return mdd.EnumValue[UserType](ctx, 1) }
+var UserTypeAdmin = mdd.Item[UserType](Meta, "user.type.admin")
 ```
 
 `EnumItem` is a read-only interface with its own `Meta()` method returning
 `meta.Item`. It provides `ID`, `UID`, `Is`, `Name`, `Title`, `String`,
 `Description`, and `Icon`. Templates can read item data through `Get`.
-The first `Open()` initializes the items of registered enums. Reading an
-enum attribute or calling the named context method returns the same pointer from
-every context using that metadata, so values can be compared with `==`.
+`Item` registers the wrapper type if needed and can be called before opening
+an application. Use `RegisterEnum` to register a wrapper without declaring a
+value. The first `Open()` initializes any remaining items of registered
+enums. Reading an enum attribute returns the same pointer as the package
+variable, so values can be compared with `==`.
 Use `mdd.Attr[mdd.EnumItem]` or `mdd.Attr[[]mdd.EnumItem]` to read registered
 enum references dynamically. Enum IDs in persistent configurations should be
 explicit and stable.
 
 Registrations belong to the specific `meta.Config`. They must be completed
-before the first application opens with that configuration. Run registrations
-and the first `Open()` for each configuration sequentially
+before the first application opens with that configuration. Run registrations,
+initial `Item()` calls, and the first `Open()` for each configuration sequentially
 during startup, before concurrent use. Registration panics for invalid paths,
 invalid types, or conflicting registrations. The low-level metadata API accepts
 a Go struct type, for example `model.Register(reflect.TypeFor[User]())`. For
@@ -689,13 +690,13 @@ filter on the named field. Both methods perform a lookup followed by an insert
 when no record matches. Concurrent transactions can both miss the lookup.
 
 `Object.Set` accepts a model reference as an integer ID, a model instance,
-zero, or nil. A model instance must have the referenced metadata type and
-belong to the same context; numeric IDs are stored without checking whether the
-record exists. Enum values accept registered enum objects and integer types,
-including named Go types. Zero means unset; other IDs must exist in the configured
-enum. Enum objects must have the expected metadata type and belong to the same
-application. The same rules apply to reference and enum collections. Named Go
-integer types are treated as IDs and validated against the attribute.
+zero, or nil. Use a model instance of the referenced type from the current
+context. Setting a reference stores its ID without checking whether the
+target record exists. For an enum attribute, pass a registered value of the
+expected enum type from the same metadata configuration, or its integer ID.
+Named Go integer types are accepted as IDs. Zero means unset. When reading an
+enum attribute as a typed enum value, MDD resolves nonzero IDs against the
+configured enum. The same rules apply to reference and enum collections.
 
 A model method can then resolve a reference:
 

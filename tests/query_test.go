@@ -112,9 +112,9 @@ func TestCollectionQueries(t *testing.T) {
 	err := app.Execute(nil, func(ctx *Context) {
 		manager := ctx.Users().Add().SetLogin("manager")
 		alice := ctx.Users().Add().SetLogin("alice").SetTags([]string{"read", "write", "quoted\"value"}).
-			SetPermissions([]*UserPermission{ctx.UserPermissionManageUsers(), ctx.UserPermissionManageOrders()}).SetFriends([]*User{manager})
+			SetPermissions([]*UserPermission{UserPermissionManageUsers, UserPermissionManageOrders}).SetFriends([]*User{manager})
 		bob := ctx.Users().Add().SetLogin("bob").SetTags([]string{"bread", "read-only"}).
-			SetPermissions([]*UserPermission{ctx.UserPermissionManageOrders()})
+			SetPermissions([]*UserPermission{UserPermissionManageOrders})
 		ctx.Orders().Add().SetUser(alice)
 		ctx.Orders().Add().SetUser(bob)
 
@@ -122,7 +122,7 @@ func TestCollectionQueries(t *testing.T) {
 		assertIDs(t, ctx.Users().Query(`where(tags &= "quoted\"value")`).IDs(), []uint64{alice.ID()})
 		assertIDs(t, ctx.Users().Query("where(tags &= rea)").IDs(), nil)
 		assertIDs(t, ctx.Users().Query("where(permissions &= manage_users, manage_orders)").IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID()})
-		assertIDs(t, ctx.Users().Where("permissions", "&=", ctx.UserPermissionManageUsers(), ctx.UserPermissionManageOrders()).IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID()})
+		assertIDs(t, ctx.Users().Where("permissions", "&=", UserPermissionManageUsers, UserPermissionManageOrders).IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID()})
 		assertIDs(t, ctx.Users().Where("friends", "&=", manager).IDs(), []uint64{alice.ID()})
 		assertIDs(t, ctx.Orders().Query("where(user.tags &= read, write)").IDs(), alice.Orders().IDs())
 		assertIDs(t, ctx.Users().Query("where(permissions |= manage_orders, manage_users)").IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID(), bob.ID()})

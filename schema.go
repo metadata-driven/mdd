@@ -40,6 +40,7 @@ func schemaByConfig(config meta.Config) *schema {
 	}
 	s := &schema{
 		config:    config,
+		enumItems: make(map[meta.Enum]map[uint64]EnumItem),
 		factories: make(map[reflect.Type]objectFactory),
 	}
 	schemas[config] = s
@@ -99,7 +100,6 @@ func (s *schema) factoryFor(owner meta.Node, typ reflect.Type) (objectFactory, e
 }
 
 func (s *schema) prepareEnums() error {
-	s.enumItems = make(map[meta.Enum]map[uint64]EnumItem)
 	for _, enum := range s.config.Enums() {
 		typ := enum.ModelType()
 		if typ == nil {
@@ -109,15 +109,35 @@ func (s *schema) prepareEnums() error {
 		if err != nil {
 			return fmt.Errorf("schema: enum %s: %w", enum.Path(), err)
 		}
-		items := make(map[uint64]EnumItem)
 		for _, item := range enum.Items() {
-			obj := factory.newObject()
-			obj.item, obj.id = item, s.itemIDs[item.Path()]
-			items[obj.id] = obj.self.(EnumItem)
+			s.ensureEnumItem(enum, item, s.itemIDs[item.Path()], factory)
 		}
-		s.enumItems[enum] = items
 	}
 	return nil
+}
+
+func (s *schema) ensureEnumItem(enum meta.Enum, item meta.Item, id uint64, factory objectFactory) EnumItem {
+	items := s.enumItems[enum]
+	if existing := items[id]; existing != nil {
+		return existing
+	}
+	if items == nil {
+		items = make(map[uint64]EnumItem)
+		s.enumItems[enum] = items
+	}
+	obj := factory.newObject()
+	obj.item, obj.id = item, id
+	value := obj.self.(EnumItem)
+	items[id] = value
+	return value
+}
+
+func (s *schema) enumItem(enum meta.Enum, id uint64) EnumItem {
+	item := s.enumItems[enum][id]
+	if item == nil {
+		panic(fmt.Errorf("mdd: %s has no item with ID %d", enum.Path(), id))
+	}
+	return item
 }
 
 func (s *schema) convertQuery(q *xquery.Query) *driver.Query {

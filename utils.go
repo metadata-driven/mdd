@@ -336,7 +336,7 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 			if id == 0 {
 				return reflect.Zero(element)
 			}
-			return reflect.ValueOf(ctx.enumItem(enum, id))
+			return reflect.ValueOf(ctx.schema.enumItem(enum, id))
 		}
 	}
 	if !info.Collection {

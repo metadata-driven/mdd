@@ -98,16 +98,16 @@ func TestNamedEnumValues(t *testing.T) {
 	var id uint64
 	if err := app.Execute(nil, func(ctx *Context) {
 		admin := ctx.UserByID(1)
-		assertEqual(t, admin.Type(), ctx.UserTypeAdmin())
-		id = ctx.Orders().Add().SetCurrency(ctx.OrderCurrencyEUR()).SetValidFor(admin.Type()).SetStatus(ctx.OrderStatusDraft()).ID()
+		assertEqual(t, admin.Type(), UserTypeAdmin)
+		id = ctx.Orders().Add().SetCurrency(OrderCurrencyEUR).SetValidFor(admin.Type()).SetStatus(OrderStatusDraft).ID()
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.Execute(nil, func(ctx *Context) {
 		order := ctx.Orders().Get(id)
-		assertEqual(t, order.Currency(), ctx.OrderCurrencyEUR())
-		assertEqual(t, order.ValidFor(), ctx.UserTypeAdmin())
-		assertEqual(t, order.Status(), ctx.OrderStatusDraft())
+		assertEqual(t, order.Currency(), OrderCurrencyEUR)
+		assertEqual(t, order.ValidFor(), UserTypeAdmin)
+		assertEqual(t, order.Status(), OrderStatusDraft)
 		assertIDs(t, ctx.Orders().Query(`where(currency=eur) where(valid_for=admin)`).IDs(), []uint64{id})
 	}); err != nil {
 		t.Fatal(err)
