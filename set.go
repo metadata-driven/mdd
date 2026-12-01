@@ -147,6 +147,12 @@ func (s *Set[T]) FindOrAdd() *T {
 	return typedObject[T](s.objectSet().findOrAdd())
 }
 
+// FindOrAddBy finds the first match or creates an object using an additional equality filter.
+// It leaves the set's query unchanged.
+func (s *Set[T]) FindOrAddBy(name string, val any) *T {
+	return typedObject[T](s.objectSet().findOrAddBy(name, val))
+}
+
 func (s *Set[T]) Find() *T {
 	return s.First()
 }

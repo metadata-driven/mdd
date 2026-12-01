@@ -371,6 +371,16 @@ func (s *ObjectSet) findOrAdd() *object {
 	return result
 }
 
+// FindOrAddBy finds the first match or creates an object using an additional equality filter.
+// It leaves the set's query unchanged.
+func (s *ObjectSet) FindOrAddBy(name string, val any) Object {
+	return s.findOrAddBy(name, val).modelObject()
+}
+
+func (s *ObjectSet) findOrAddBy(name string, val any) *object {
+	return s.withFilter(name, val).findOrAdd()
+}
+
 func (s *ObjectSet) Find() Object {
 	return s.First()
 }
@@ -391,13 +401,16 @@ func (s *ObjectSet) FindBy(name string, value any) Object {
 }
 
 func (s *ObjectSet) findBy(name string, value any) *object {
+	return s.withFilter(name, value).first()
+}
+
+func (s *ObjectSet) withFilter(name string, value any) *ObjectSet {
 	if s == nil {
 		return nil
 	}
-	query := s.copyQuery()
-	filter := s.ctx.schema.queryFilter(s.tab, query, name, driver.OpEqual, []any{value})
-	query.Filters = append(query.Filters, filter)
-	return s.objectByID(s.firstID(query))
+	set := *s
+	set.query = s.copyQuery()
+	return set.Filter(name, value)
 }
 
 func (s *ObjectSet) firstID(query *driver.Query) (result uint64) {

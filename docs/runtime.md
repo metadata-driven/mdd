@@ -67,10 +67,10 @@ conditions are combined with AND. For equality, multiple values are
 alternatives; for inequality, the value must differ from all supplied values.
 Model and enum arguments are converted to IDs. Prefix a column name with `-`
 for descending order. Use a new
-set for an independent query. `First`, `Find`, `MustFind`, `FindBy`, and
-`FindOrAdd` do not change the set's query. `Add` creates a record. `All` returns
-an `iter.Seq[*T]` that captures the query when `All` is called and executes it
-when iteration starts. Consume the iterator before
+set for an independent query. `First`, `Find`, `MustFind`, `FindBy`,
+`FindOrAdd`, and `FindOrAddBy` do not change the set's query. `Add` creates a
+record. `All` returns an `iter.Seq[*T]` that captures the query when `All` is
+called and executes it when iteration starts. Consume the iterator before
 closing the context. Use `slices.Collect(set.All())` when a slice is needed.
 Drivers use `driver.Query` independently of the [`xquery`](../xquery) package. `Table` identifies
 the table and `Index` optionally selects one of its indexes. `Filters` and
@@ -125,13 +125,13 @@ per application schema and source. Sets share cached query elements and keep
 their own query state when adding conditions or changing ordering.
 
 Reference fields such as `user.manager.name` in `Set.Query`, `Filter`, `Where`,
-`Order`, and `FindBy` are resolved through model metadata. A dot always separates
-path components; it is never part of a literal field name. The schema adds the
+`Order`, `FindBy`, and `FindOrAddBy` are resolved through model metadata. A dot
+always separates path components. The schema adds the
 required joins with aliases `user` and `user.manager`, and uses
 `Source: "user.manager", Column: "name"` for the field. Repeated paths share one
 join. Every reference must be a single model reference stored in the model's primary table, and every
-joined table must belong to the same database. `FindOrAdd` initializes the new
-object from equality filters on the main table.
+joined table must belong to the same database. `FindOrAdd` and `FindOrAddBy`
+initialize the new object from equality filters on the main table.
 
 ```go
 orders := ctx.Orders().Query("where(status=placed) order(ts desc)")
@@ -512,13 +512,13 @@ It returns an empty string when the object has no ID, including a nil object or
 an object deleted before it was written.
 
 `Object.IsNew()` reports whether `Add` created the object in the current
-transaction, including a new object returned by `FindOrAdd`. It remains true
-after assigning an ID, flushing changes, or deleting the object, and throughout
+transaction, including a new object returned by `FindOrAdd` or `FindOrAddBy`.
+It remains true after assigning an ID, flushing changes, or deleting the object, and throughout
 `OnNew`, `OnCommit`, and `OnAfterCommit`. It becomes false when `Commit` or
 `Rollback` completes. Existing and predefined objects return false.
 
 ```go
-user := ctx.Users().Filter("login", "alice").FindOrAdd()
+user := ctx.Users().FindOrAddBy("login", "alice")
 if user.IsNew() {
     user.SetName("Alice")
 }
@@ -646,8 +646,9 @@ context.
 query's ordering, limit and offset. `FindOrAdd` returns the first match or
 creates a record and initializes it from equality filters, using the first value
 for each filter. Other operators do not assign values, and IDs are assigned by
-the driver. `FindOrAdd` is a lookup followed by an insert, not an atomic
-uniqueness guarantee across transactions.
+the driver. `FindOrAddBy(name, val)` runs `FindOrAdd` with an additional equality
+filter on the named field. Both methods perform a lookup followed by an insert
+when no record matches. Concurrent transactions can both miss the lookup.
 
 `Object.Set` accepts a model reference as an integer ID, a model instance,
 zero, or nil. A model instance must have the referenced metadata type and
