@@ -165,6 +165,11 @@ func (s *ObjectSet) All() iter.Seq[Object] {
 	return mapSeq(s.all(), (*object).modelObject)
 }
 
+// AllFiltered iterates over the query results for which match returns true.
+func (s *ObjectSet) AllFiltered(match func(Object) bool) iter.Seq[Object] {
+	return filterSeq(s.All(), match)
+}
+
 func (s *ObjectSet) seqIDs() iter.Seq[uint64] {
 	if s == nil {
 		return func(func(uint64) bool) {}

@@ -64,6 +64,11 @@ func (s *Set[T]) All() iter.Seq[*T] {
 	return mapSeq(s.objectSet().all(), typedObject[T])
 }
 
+// AllFiltered iterates over the query results for which match returns true.
+func (s *Set[T]) AllFiltered(match func(*T) bool) iter.Seq[*T] {
+	return filterSeq(s.All(), match)
+}
+
 // Fetch calls fn for each object in the query and returns the set.
 func (s *Set[T]) Fetch(fn func(*T)) *Set[T] {
 	for obj := range s.All() {

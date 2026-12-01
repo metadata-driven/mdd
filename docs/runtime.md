@@ -70,8 +70,11 @@ for descending order. Use a new
 set for an independent query. `First`, `Find`, `MustFind`, `FindBy`,
 `FindOrAdd`, and `FindOrAddBy` do not change the set's query. `Add` creates a
 record. `All` returns an `iter.Seq[*T]` that captures the query when `All` is
-called and executes it when iteration starts. Consume the iterator before
-closing the context. Use `slices.Collect(set.All())` when a slice is needed.
+called and executes it when iteration starts. `AllFiltered(match)` captures
+the query in the same way and calls `match` on each result during iteration.
+The query's order, limit, and offset apply before this check. Consume the
+iterator before closing the context. Use `slices.Collect(set.All())` when a
+slice is needed.
 Drivers use `driver.Query` independently of the [`xquery`](../xquery) package. `Table` identifies
 the table and `Index` optionally selects one of its indexes. `Filters` and
 `Order` specify conditions and per-field ordering; `Limit` and `Offset`

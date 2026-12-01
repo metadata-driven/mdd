@@ -61,6 +61,16 @@ func mapSeq[T1, T2 any](seq iter.Seq[T1], fn func(T1) T2) iter.Seq[T2] {
 	}
 }
 
+func filterSeq[T any](seq iter.Seq[T], match func(T) bool) iter.Seq[T] {
+	return func(yield func(T) bool) {
+		for value := range seq {
+			if match(value) && !yield(value) {
+				return
+			}
+		}
+	}
+}
+
 func convertPrimitive[T any](value any, name string) (result T, ok bool) {
 	if result, ok = value.(T); ok {
 		return
