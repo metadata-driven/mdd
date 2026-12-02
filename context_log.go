@@ -8,8 +8,11 @@ import (
 	"time"
 )
 
-// Logger returns the context's logger, defaulting to the inherited logger.
+// Logger returns the context's logger with its current prefix applied.
 func (ctx *Context) Logger() *slog.Logger {
+	if ctx.prefixedLogger != nil {
+		return ctx.prefixedLogger
+	}
 	if ctx.logger != nil {
 		return ctx.logger
 	}
@@ -20,9 +23,53 @@ func (ctx *Context) Logger() *slog.Logger {
 }
 
 // SetLogger configures the logger for this context. A nil logger restores the
-// inherited logger.
+// inherited logger. The context's prefix applies to either logger.
 func (ctx *Context) SetLogger(logger *slog.Logger) {
+	if logger != nil {
+		// Loggers derived from ctx.Logger() may already carry a context prefix.
+		if handler, ok := logger.Handler().(logPrefixHandler); ok {
+			logger = slog.New(handler.Handler)
+		}
+	}
 	ctx.logger = logger
+	ctx.updatePrefixedLogger()
+}
+
+// SetLogPrefix adds [prefix] before each message from this context's logger.
+// An empty prefix removes it.
+func (ctx *Context) SetLogPrefix(prefix string) {
+	ctx.logPrefix = prefix
+	ctx.updatePrefixedLogger()
+}
+
+func (ctx *Context) updatePrefixedLogger() {
+	ctx.prefixedLogger = nil
+	if ctx.logPrefix != "" {
+		ctx.prefixedLogger = slog.New(logPrefixHandler{
+			Handler: ctx.Logger().Handler(),
+			prefix:  "[" + ctx.logPrefix + "] ",
+		})
+	}
+}
+
+type logPrefixHandler struct {
+	slog.Handler
+	prefix string
+}
+
+func (h logPrefixHandler) Handle(ctx context.Context, record slog.Record) error {
+	record.Message = h.prefix + record.Message
+	return h.Handler.Handle(ctx, record)
+}
+
+func (h logPrefixHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	h.Handler = h.Handler.WithAttrs(attrs)
+	return h
+}
+
+func (h logPrefixHandler) WithGroup(name string) slog.Handler {
+	h.Handler = h.Handler.WithGroup(name)
+	return h
 }
 
 // Log writes a message at Info level. Arguments are key-value pairs or

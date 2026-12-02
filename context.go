@@ -36,6 +36,8 @@ type Context struct {
 	schema          *schema
 	logger          *slog.Logger
 	inheritedLogger *slog.Logger
+	prefixedLogger  *slog.Logger
+	logPrefix       string
 	timeoutParent   context.Context
 	timeoutCancel   context.CancelFunc
 	txStarted       bool
