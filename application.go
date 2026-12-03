@@ -121,27 +121,35 @@ func (a *Application[C]) Execute(c context.Context, fn func(*C)) error {
 	return err
 }
 
-// HandleHTTP runs the context's HandleHTTP method in a transaction using the
-// request's context and writer. It returns an error if the method is missing.
-// A nil request uses context.Background. A nil writer uses os.Stdout.
-// The context's log messages have a [WEB] prefix by default.
+// ServeHTTP implements http.Handler by running the context's HandleHTTP method
+// in a transaction using the request's context and response writer.
+// The context's log messages have an [http] prefix by default.
 // Responses are written as HandleHTTP runs.
-// If an error occurs before the response starts, an HTTP writer receives its HTTP status.
-func (a *Application[C]) HandleHTTP(w io.Writer, r *http.Request) error {
+// Errors are logged and their HTTP status is sent if the response has not started.
+func (a *Application[C]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	const logPrefix = "http"
 	var base *Context
 	var err error
 	if _, ok := any((*C)(nil)).(webContext); ok {
-		base, err = a.execute(nil, w, r, "WEB", func(ctx *C) {
+		base, err = a.execute(nil, w, r, logPrefix, func(ctx *C) {
 			any(ctx).(webContext).HandleHTTP()
 		})
 	} else {
 		err = fmt.Errorf("mdd: context %T must implement HandleHTTP()", (*C)(nil))
+		withLogPrefix(a.Logger(), logPrefix).Error("mdd: execution failed", "err", err)
 	}
-	if rw, ok := w.(http.ResponseWriter); err != nil && ok && (base == nil || !base.responseStarted) {
+	if err != nil && (base == nil || !base.responseStarted) {
 		status := HTTPStatusCode(err)
-		http.Error(rw, http.StatusText(status), status)
+		http.Error(w, http.StatusText(status), status)
 	}
-	return err
+}
+
+// ListenAndServe starts an HTTP server with the application as its handler.
+// It blocks while serving and logs the error when the server exits.
+func (a *Application[C]) ListenAndServe(addr string) {
+	if err := http.ListenAndServe(addr, a.owner.(http.Handler)); err != nil {
+		a.Logger().Error("mdd: HTTP server stopped", "addr", addr, "err", err)
+	}
 }
 
 func (a *Application[C]) execute(

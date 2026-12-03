@@ -319,10 +319,11 @@ err := app.Execute(nil, func(ctx *Context) {
 An optional `context.Context` can be passed as the first argument to control
 cancellation. The context is committed on success and rolled back on panic.
 
-Use `app.HandleHTTP(w, r)` to run your context's `HandleHTTP()` method in a
-transaction. It returns an error before initialization if the context type
-lacks this method. It sets `ctx.Request` to `r`, uses `w` for output, and uses
-`r.Context()` for cancellation.
+The application implements `http.Handler`. Its `ServeHTTP(w, r)` runs your
+context's `HandleHTTP()` method in a transaction. It sets `ctx.Request` to
+`r`, uses `w` for output, and uses `r.Context()` for cancellation. If the
+context type has no `HandleHTTP()` method, the application logs the error and
+sends a 500 response before initializing the context.
 
 ```go
 func (ctx *Context) HandleHTTP() {
@@ -333,10 +334,14 @@ func (ctx *Context) HandleHTTP() {
 }
 ```
 
+Call `app.ListenAndServe(":8080")` to start an HTTP server with the application
+as its handler. The call blocks while the server is running and logs any
+server error. You can also pass the application to a mux or an `http.Server`.
+
 `ctx.FormValue("name")` reads a form field or URL query parameter. The first
 call parses the form, including multipart data, and later calls reuse it. A
-parsing error causes a panic, so `app.HandleHTTP` rolls back the transaction and
-returns the error. A missing field returns an empty string.
+parsing error causes a panic, so `app.ServeHTTP` rolls back the transaction and
+logs the error. A missing field returns an empty string.
 For multipart uploads, use `ctx.Request.FormFile("file")`. To decode a JSON
 request, read `ctx.Request.Body`.
 
@@ -352,16 +357,15 @@ They return write errors, and `WriteJSON` returns encoding errors before setting
 headers or writing the body. The handler can roll back the transaction by
 panicking with the error.
 
-`app.HandleHTTP` returns the original error. With an `http.ResponseWriter`, it
-also sends a generic `500 Internal Server Error` if the context has yet to send a
-final status or start a body write. After the response starts, the client keeps
-the status and body already sent.
+`app.ServeHTTP` logs execution errors. Before a final status or body write, it
+sends the status from `mdd.HTTPStatusCode(err)` and the standard status text.
+The default status is 500. After the response starts, the client keeps the
+status and body already sent.
 
-`app.HandleHTTP` also accepts a plain `io.Writer`. In that case `Header()` holds
+`ctx.SetWriter` also accepts a plain `io.Writer`. In that case `Header()` holds
 local headers and `WriteHeader()` has no effect. A nil writer uses `os.Stdout`,
-including in `Execute`. A nil request uses `context.Background()` in
-`app.HandleHTTP`. Output is written immediately, so a later rollback cannot undo
-bytes already sent.
+including in `Execute`. Output is written immediately, so a later rollback
+cannot undo bytes already sent.
 
 Call `ctx.SetTimeout(15 * time.Second)` before the first database transaction to
 set a timeout for one `Execute` call, including a single `Cron` run. Calling it
@@ -396,8 +400,8 @@ ctx.LogfDebug("processed %d orders", count)
 ctx.LogfErr(err, "failed to save order %d", orderID)
 ```
 
-Each context inherits the application logger when it starts. `app.HandleHTTP`
-sets the `[WEB]` log prefix and `app.Cron` sets `[cron]` before `OnInit()`.
+Each context inherits the application logger when it starts. `app.ServeHTTP`
+sets the `[http]` log prefix and `app.Cron` sets `[cron]` before `OnInit()`.
 `app.Execute` starts with an empty prefix. Use `ctx.SetLogPrefix` to set or
 replace the prefix for one execution. The prefix starts the message from the
 `Log` methods and from `ctx.Logger()`, including in JSON output.
