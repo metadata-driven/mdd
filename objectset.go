@@ -241,14 +241,18 @@ func (s *ObjectSet) WhereContainsAny(name string, values ...any) *ObjectSet {
 	return s.Where(name, OpContainsAny, values...)
 }
 
-// Order sets the sort columns. A leading minus sign selects descending order.
+// Order sets the sort columns. A trailing "-" selects descending order.
+// A trailing "+" or an unmarked column selects ascending order.
 func (s *ObjectSet) Order(names ...string) *ObjectSet {
 	if s == nil {
 		return nil
 	}
 	order := make([]driver.QueryOrder, 0, len(names))
 	for _, name := range names {
-		name, desc := strings.CutPrefix(name, "-")
+		name, desc := strings.CutSuffix(name, "-")
+		if !desc {
+			name = strings.TrimSuffix(name, "+")
+		}
 		if name == "" {
 			panic("mdd: empty order column")
 		}

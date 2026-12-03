@@ -318,7 +318,7 @@ _ = first
 _ = count
 ```
 
-Use `Find()` as an alias for `First()`, or `MustFind()` to panic with `mdd.ErrNotFound` if no match exists. `Limit`, `Offset`, `Fetch`, `Exists` and `Delete` operate on sets as well. `Order("-amount")` selects descending order.
+Use `Find()` as an alias for `First()`, or `MustFind()` to panic with `mdd.ErrNotFound` if no match exists. `Limit`, `Offset`, `Fetch`, `Exists` and `Delete` operate on sets as well. `Order("amount-")` selects descending order. `Order("amount+")` and `Order("amount")` select ascending order.
 
 Use `Fetch` with an `mdd.Object` callback when the model is selected by name.
 

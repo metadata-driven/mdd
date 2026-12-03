@@ -72,9 +72,9 @@ for concurrent use. Sets are mutable. `Where`, `Filter`, `Order`, `Limit`, and
 condition; `Filter(name, values...)` adds an equality condition. Multiple
 conditions are combined with AND. For equality, multiple values are
 alternatives; for inequality, the value must differ from all supplied values.
-Model and enum arguments are converted to IDs. Prefix a column name with `-`
-for descending order. Use a new
-set for an independent query. `First`, `Find`, `MustFind`, `FindBy`,
+Model and enum arguments are converted to IDs. Use `Order("amount-")` for
+descending order and `Order("amount+")` or `Order("amount")` for ascending
+order. Use a new set for an independent query. `First`, `Find`, `MustFind`, `FindBy`,
 `FindOrAdd`, and `FindOrAddBy` do not change the set's query. `Add` creates a
 record. `All` returns an `iter.Seq[*T]` that captures the query when `All` is
 called and executes it when iteration starts. `AllFiltered(match)` captures

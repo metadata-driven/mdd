@@ -105,7 +105,8 @@ func (s *Set[T]) WhereContainsAny(name string, values ...any) *Set[T] {
 	return s.Where(name, OpContainsAny, values...)
 }
 
-// Order sets the sort columns. A leading minus sign selects descending order.
+// Order sets the sort columns. A trailing "-" selects descending order.
+// A trailing "+" or an unmarked column selects ascending order.
 func (s *Set[T]) Order(names ...string) *Set[T] {
 	s.objectSet().Order(names...)
 	return s
