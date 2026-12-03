@@ -202,7 +202,7 @@ func (a *Application[C]) execute(
 // Each run's log messages have a [cron] prefix by default.
 // Period boundaries are measured from the Unix epoch. A nonpositive period
 // causes a panic. Cron blocks until the context is canceled.
-func (a *Application[C]) Cron(c context.Context, period time.Duration, fn func(*C)) {
+func (a *Application[C]) Cron(c context.Context, period time.Duration, fn func(ctx *C)) {
 	if period <= 0 {
 		panic("mdd: cron period must be positive")
 	}
