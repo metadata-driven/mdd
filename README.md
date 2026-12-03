@@ -424,7 +424,7 @@ cancel()
 <-done
 ```
 
-Each run uses a new context and transaction. Log messages start with `[CRON]` by default. Runs start at boundaries measured from the Unix epoch, never overlap, and skip boundaries missed during a run. A failed run is logged and later runs continue. Cancellation while waiting is checked at least every 15 seconds; a running callback must cooperate with cancellation. `SetTimeout` must be called before opening a driver transaction.
+Each run uses a new context and transaction. Log messages start with `[cron]` by default. Runs start at boundaries measured from the Unix epoch, never overlap, and skip boundaries missed during a run. A failed run is logged and later runs continue. Cancellation while waiting is checked at least every 15 seconds; a running callback must cooperate with cancellation. `SetTimeout` must be called before opening a driver transaction.
 
 ## Storage
 

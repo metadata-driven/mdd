@@ -397,7 +397,7 @@ ctx.LogfErr(err, "failed to save order %d", orderID)
 ```
 
 Each context inherits the application logger when it starts. `app.HandleHTTP`
-sets the `[WEB]` log prefix and `app.Cron` sets `[CRON]` before `OnInit()`.
+sets the `[WEB]` log prefix and `app.Cron` sets `[cron]` before `OnInit()`.
 `app.Execute` starts with an empty prefix. Use `ctx.SetLogPrefix` to set or
 replace the prefix for one execution. The prefix starts the message from the
 `Log` methods and from `ctx.Logger()`, including in JSON output.

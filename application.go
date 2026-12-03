@@ -191,7 +191,7 @@ func (a *Application[C]) execute(
 
 // Cron executes fn in a new transaction at each period boundary until c is
 // canceled. Runs do not overlap; boundaries missed during a run are skipped.
-// Each run's log messages have a [CRON] prefix by default.
+// Each run's log messages have a [cron] prefix by default.
 // Period boundaries are measured from the Unix epoch. A nonpositive period
 // causes a panic. Cron blocks until the context is canceled.
 func (a *Application[C]) Cron(c context.Context, period time.Duration, fn func(*C)) {
@@ -210,7 +210,7 @@ func (a *Application[C]) Cron(c context.Context, period time.Duration, fn func(*
 		if c.Err() != nil {
 			return
 		}
-		_, _ = a.execute(c, nil, nil, "CRON", fn)
+		_, _ = a.execute(c, nil, nil, "cron", fn)
 	}
 }
 
