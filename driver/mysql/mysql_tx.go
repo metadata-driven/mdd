@@ -26,6 +26,8 @@ type transaction struct {
 	dbTx *sql.Tx
 }
 
+var _ driver.SQLTransaction = (*transaction)(nil)
+
 type dbColumnInfo struct {
 	Name     string
 	Type     string

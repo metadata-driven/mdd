@@ -480,6 +480,8 @@ type transaction struct {
 	ctx context.Context
 }
 
+var _ driver.SQLTransaction = (*transaction)(nil)
+
 func (t *transaction) Commit() error { return lockError(t.tx.Commit()) }
 func (t *transaction) Rollback()     { _ = t.tx.Rollback() }
 func (t *transaction) table(name string) (*driver.Table, error) {

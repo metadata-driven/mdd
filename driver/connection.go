@@ -56,7 +56,7 @@ type Transaction interface {
 	Fetch(*Query, func(id uint64, data []any) error) (nextOffset string, err error)
 }
 
-// SQLTransaction supports SQLFilters in Fetch and native statements in FetchSQL.
+// SQLTransaction supports SQLFilters in Fetch and native SQL statements.
 type SQLTransaction interface {
 	Transaction
 
@@ -64,11 +64,6 @@ type SQLTransaction interface {
 	// ErrBreak stops iteration successfully. Other callback errors are returned.
 	// The callback runs with the rows open. Use the transaction after FetchSQL returns.
 	FetchSQL(statement string, args []any, fn func(id uint64) error) error
-}
-
-// SQLExecutor is an optional transaction capability for running native SQL.
-type SQLExecutor interface {
-	Transaction
 
 	// ExecSQL executes a statement in the current transaction and returns its result.
 	ExecSQL(statement string, args ...any) (sql.Result, error)
@@ -91,7 +86,7 @@ var (
 	ErrNotFound = notFoundError{}
 	// ErrUniqueConflict indicates a write that violates a uniqueness constraint.
 	ErrUniqueConflict = errors.New("driver: unique constraint conflict")
-	// ErrSQLUnsupported indicates that the storage driver does not support SQL queries.
+	// ErrSQLUnsupported indicates that the storage driver does not support native SQL.
 	ErrSQLUnsupported = errors.New("driver: SQL queries are not supported")
 )
 

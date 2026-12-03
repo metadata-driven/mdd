@@ -2,7 +2,6 @@ package mdd
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -130,37 +129,29 @@ func (ctx *Context) Rollback() {
 	ctx.rollback()
 }
 
-// SQLExecute runs a native SQL statement in the transaction for a metadata
-// source. It flushes pending model changes first and panics on failure.
-func (ctx *Context) SQLExecute(source, statement string, args ...any) sql.Result {
+// RawTransaction flushes pending model changes and returns the context's
+// driver transaction for the named metadata source. Use Context.Commit or
+// Context.Rollback to end it. Direct writes bypass model hooks and cache
+// invalidation. This method is unavailable during OnAfterCommit and panics
+// if the source is unknown or preparing the transaction fails.
+func (ctx *Context) RawTransaction(source string) driver.Transaction {
 	ctx.checkWritable()
 	db := ctx.schema.databaseByName[source]
 	if db == nil {
 		panic(fmt.Errorf("mdd: unknown storage source %q", source))
 	}
 	ctx.flush()
-	tx, ok := ctx.transaction(db).(driver.SQLExecutor)
+	return ctx.transaction(db)
+}
+
+// RawSQLTransaction returns RawTransaction as a driver.SQLTransaction.
+// It panics with driver.ErrSQLUnsupported if the source lacks SQL support.
+func (ctx *Context) RawSQLTransaction(source string) driver.SQLTransaction {
+	tx, ok := ctx.RawTransaction(source).(driver.SQLTransaction)
 	if !ok {
 		panic(driver.ErrSQLUnsupported)
 	}
-	result, err := tx.ExecSQL(statement, args...)
-	ctx.invalidateSourceCache(db)
-	return must(result, err)
-}
-
-func (ctx *Context) invalidateSourceCache(db *driver.Database) {
-	for key, obj := range ctx.objects {
-		if key.tab.Database == db {
-			clear(obj.data)
-			obj.loaded = false
-			continue
-		}
-		for name := range obj.data {
-			if attr := key.tab.Attrs[name]; attr != nil && attr.table != nil && attr.table.Database == db {
-				delete(obj.data, name)
-			}
-		}
-	}
+	return tx
 }
 
 func (ctx *Context) txSet(obj *object) {

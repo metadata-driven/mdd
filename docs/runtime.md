@@ -289,9 +289,8 @@ Model and set operations return values directly and panic on failures. `Find`,
 `First`, `Last`, `FindBy` and `FindByID` return nil when no record matches;
 `MustFind` panics with `mdd.ErrNotFound`. `Get` returns a lazy object for any
 nonzero ID without checking the record; `Deleted` checks whether it exists.
-Transaction operations panic on failure. `app.Execute` catches the panic, rolls
-back open transactions, and returns the failure as an error to its caller.
-Driver transactions and context lifecycle are internal to the application.
+`Commit` panics on failure. `app.Execute` catches panics, rolls back open
+transactions, and returns the failure as an error to its caller.
 
 Application-specific contexts embed `mdd.Context` by value. The
 application embeds `mdd.Application[Context]` and is bound when opened:
@@ -817,6 +816,33 @@ An explicit `ctx.Commit()` uses the same sequence and panics on error. If
 you recover a write or commit panic inside the callback, use `ctx.Rollback()`
 to discard pending writes and roll back transactions that are still open.
 
+### Physical records
+
+`ctx.RawTransaction(source)` returns the `driver.Transaction` that the context
+uses for a named metadata source. Its operations use physical table and column
+names and the types defined by the driver API.
+
+```go
+err := app.Execute(nil, func(ctx *Context) {
+    tx := ctx.RawTransaction("main")
+    if err := tx.Increment("orders", orderID, driver.DataObject{"attempts": int64(1)}); err != nil {
+        panic(err)
+    }
+})
+```
+
+`RawTransaction` flushes pending model changes before returning the driver
+transaction. If you stage more model changes, call `RawTransaction` again
+before a driver operation that needs to see them. Direct writes affect the
+selected source and bypass model validation, automatic timestamps, hooks, and
+cache invalidation. Read through the driver transaction to see those writes
+even when the context has cached a model value.
+
+The context manages the transaction's lifetime. Use `ctx.Commit()` and
+`ctx.Rollback()` to end it. `RawTransaction` is unavailable during
+`OnAfterCommit`. Preparation failures panic, and driver operations return
+errors. To abort `Execute` on a driver error, panic with it as in the example.
+
 ## Native SQL queries
 
 MySQL and SQLite support SQL predicates on a regular set.
@@ -862,18 +888,19 @@ IDs with the SQL rows open and returns an error. MDD delivers model objects
 after the driver closes the rows so model callbacks can use the same transaction.
 Execution on other drivers fails with `driver.ErrSQLUnsupported`.
 
-Use `ctx.SQLExecute` when you need to run a statement such as an `UPDATE` or
-`DELETE`. The first argument is the metadata source name.
+`ctx.RawSQLTransaction(source)` returns the context's raw driver transaction
+with SQL support. MySQL and SQLite implement `driver.SQLTransaction`, which
+provides both `FetchSQL` and `ExecSQL`. For other drivers,
+`RawSQLTransaction` panics with `driver.ErrSQLUnsupported`.
 
 ```go
-result := ctx.SQLExecute("main", "UPDATE orders SET amount = ? WHERE id = ?", amount, orderID)
-changed, err := result.RowsAffected()
+tx := ctx.RawSQLTransaction("main")
+if _, err := tx.ExecSQL("UPDATE orders SET amount = ? WHERE id = ?", amount, orderID); err != nil {
+    panic(err)
+}
 ```
 
-MySQL and SQLite implement the optional `driver.SQLExecutor` capability.
-The runtime flushes pending model writes, runs the statement in the context's
-transaction for that source, and invalidates cached model values from that source.
-It returns the driver's `sql.Result` and panics on error, like other model
-operations. Supply trusted SQL and pass values as parameters. Direct writes
-bypass model hooks. The database's transaction rules apply, including any
-implicit commits for DDL.
+`ExecSQL` returns the driver's `sql.Result` and error. Supply trusted SQL and
+pass values as parameters. As with other raw writes, model hooks and cache
+invalidation are bypassed. The database's transaction rules apply, including
+any implicit commits for DDL.
