@@ -124,14 +124,14 @@ func (a *Application[C]) Execute(c context.Context, fn func(*C)) error {
 // HandleHTTP runs the context's HandleHTTP method in a transaction using the
 // request's context and writer. It returns an error if the method is missing.
 // A nil request uses context.Background. A nil writer uses os.Stdout.
-// The context's inherited logger has a trigger="http" attribute.
+// The context's log messages have a [WEB] prefix by default.
 // Responses are written as HandleHTTP runs.
 // If an error occurs before the response starts, an HTTP writer receives its HTTP status.
 func (a *Application[C]) HandleHTTP(w io.Writer, r *http.Request) error {
 	var base *Context
 	var err error
 	if _, ok := any((*C)(nil)).(webContext); ok {
-		base, err = a.execute(nil, w, r, "http", func(ctx *C) {
+		base, err = a.execute(nil, w, r, "WEB", func(ctx *C) {
 			any(ctx).(webContext).HandleHTTP()
 		})
 	} else {
@@ -148,7 +148,7 @@ func (a *Application[C]) execute(
 	c context.Context,
 	w io.Writer,
 	r *http.Request,
-	trigger string,
+	logPrefix string,
 	fn func(*C),
 ) (base *Context, err error) {
 	if r != nil {
@@ -171,14 +171,15 @@ func (a *Application[C]) execute(
 				base.rollback()
 				base.Logger().ErrorContext(base.Context, "mdd: execution failed", "err", err)
 			} else {
-				a.Logger().ErrorContext(c, "mdd: execution failed", "err", err)
+				withLogPrefix(a.Logger(), logPrefix).ErrorContext(c, "mdd: execution failed", "err", err)
 			}
 		}
 	}()
 	ctx := new(C)
 	core := any(ctx).(interface{ contextCore() *Context }).contextCore()
-	core.initContext(c, ctx, &a.application, w, r, trigger)
+	core.initContext(c, ctx, &a.application, w, r)
 	base = core
+	base.SetLogPrefix(logPrefix)
 	check(base.Err())
 	if hook, ok := any(ctx).(interface{ OnInit() }); ok {
 		hook.OnInit()
@@ -190,7 +191,7 @@ func (a *Application[C]) execute(
 
 // Cron executes fn in a new transaction at each period boundary until c is
 // canceled. Runs do not overlap; boundaries missed during a run are skipped.
-// Each run's inherited logger has a trigger="cron" attribute.
+// Each run's log messages have a [CRON] prefix by default.
 // Period boundaries are measured from the Unix epoch. A nonpositive period
 // causes a panic. Cron blocks until the context is canceled.
 func (a *Application[C]) Cron(c context.Context, period time.Duration, fn func(*C)) {
@@ -209,7 +210,7 @@ func (a *Application[C]) Cron(c context.Context, period time.Duration, fn func(*
 		if c.Err() != nil {
 			return
 		}
-		_, _ = a.execute(c, nil, nil, "cron", fn)
+		_, _ = a.execute(c, nil, nil, "CRON", fn)
 	}
 }
 

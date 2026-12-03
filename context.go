@@ -87,16 +87,13 @@ func (ctx *Context) contextCore() *Context {
 	return ctx
 }
 
-func (ctx *Context) initContext(c context.Context, self any, app *application, w io.Writer, r *http.Request, trigger string) {
+func (ctx *Context) initContext(c context.Context, self any, app *application, w io.Writer, r *http.Request) {
 	ctx.Context = c
 	ctx.SetWriter(w)
 	ctx.Request = r
 	ctx.self = self
 	ctx.app = app
 	ctx.inheritedLogger = app.Logger()
-	if trigger != "" {
-		ctx.inheritedLogger = ctx.inheritedLogger.With("trigger", trigger)
-	}
 	ctx.schema = app.schema
 	ctx.objects = make(map[objectKey]*object)
 	ctx.txs = make(map[*driver.Database]driver.Transaction)

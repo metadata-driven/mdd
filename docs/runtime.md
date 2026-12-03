@@ -397,15 +397,16 @@ ctx.LogfErr(err, "failed to save order %d", orderID)
 ```
 
 Each context inherits the application logger when it starts. `app.HandleHTTP`
-adds `trigger="http"` and `app.Cron` adds `trigger="cron"` before `OnInit()`.
-Use `ctx.SetLogPrefix` to label messages from one execution. The prefix applies
-to the `Log` methods and to messages written through `ctx.Logger()`, including
-with a JSON handler. Calling `ctx.SetLogPrefix("")` clears the prefix.
+sets the `[WEB]` log prefix and `app.Cron` sets `[CRON]` before `OnInit()`.
+`app.Execute` starts with an empty prefix. Use `ctx.SetLogPrefix` to set or
+replace the prefix for one execution. The prefix starts the message from the
+`Log` methods and from `ctx.Logger()`, including in JSON output.
+Calling `ctx.SetLogPrefix("")` clears it.
 
 ```go
 err := app.Execute(nil, func(ctx *Context) {
-    ctx.SetLogPrefix("CRON")
-    ctx.Log("processing orders") // The message is "[CRON] processing orders".
+    ctx.SetLogPrefix("MOB")
+    ctx.Log("sync completed") // The message is "[MOB] sync completed".
 })
 ```
 

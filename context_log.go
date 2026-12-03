@@ -45,11 +45,18 @@ func (ctx *Context) SetLogPrefix(prefix string) {
 func (ctx *Context) updatePrefixedLogger() {
 	ctx.prefixedLogger = nil
 	if ctx.logPrefix != "" {
-		ctx.prefixedLogger = slog.New(logPrefixHandler{
-			Handler: ctx.Logger().Handler(),
-			prefix:  "[" + ctx.logPrefix + "] ",
-		})
+		ctx.prefixedLogger = withLogPrefix(ctx.Logger(), ctx.logPrefix)
 	}
+}
+
+func withLogPrefix(logger *slog.Logger, prefix string) *slog.Logger {
+	if prefix == "" {
+		return logger
+	}
+	return slog.New(logPrefixHandler{
+		Handler: logger.Handler(),
+		prefix:  "[" + prefix + "] ",
+	})
 }
 
 type logPrefixHandler struct {
