@@ -851,7 +851,7 @@ MySQL and SQLite support SQL predicates on a regular set.
 orders := ctx.Orders().
     Filter("status", OrderStatusPlaced).
     WhereSQL("j0.amount >= ? OR j0.amount < ?", minimum, refundThreshold).
-    Order("-ts").
+    Order("ts-").
     Limit(50)
 ```
 
@@ -866,41 +866,65 @@ clauses directly.
 
 ```go
 orders := mdd.NewSQLQuery[Order](ctx,
-    "SELECT id FROM orders WHERE amount >= ? ORDER BY ts DESC, id DESC", minimum)
+    "SELECT id, amount FROM orders WHERE amount >= ? ORDER BY ts DESC, id DESC", minimum)
 
 // Select the model by name at runtime.
 dynamic := ctx.NewSQLQuery("orders",
     "SELECT id FROM orders WHERE amount >= ? ORDER BY ts DESC, id DESC", minimum)
 ```
 
-The runtime runs the statement in the selected model's storage transaction.
-Supply a trusted read query that returns exactly one column of nonzero IDs from
-the model's primary table. Each ID becomes a model object, in the order returned
-by the SQL statement. If joins can produce duplicate IDs, use `DISTINCT` when
-you want each object once. Express filters, ordering, and offsets in the
-statement. `Limit(n)` caps the number of IDs the runtime reads, and `First()`
-reads at most one. Add `LIMIT` to the SQL when the database should apply the limit.
+The set's model supplies the primary table and storage source. The first SQL
+column contains IDs from that table, with zero representing an absent object.
+`IDs()` includes zero values, and model iteration yields `nil` for those rows.
+Sets use only the first SQL column to build objects, in SQL result order.
+For a raw SQL set, express filters, ordering, limits, and offsets in the SQL
+statement. Use `LIMIT 1` to cap the SQL result when calling `First()` or
+`Exists()`. Use `DISTINCT` on IDs when joins can return the same object more
+than once.
 
-Drivers implement `driver.SQLTransaction` to support native SQL. Regular
-`Fetch` calls receive predicates in `driver.Query.SQLFilters`. MDD sends
-`driver.Query.RawSQL` directly to `FetchSQL(statement, args, callback)`. It streams
-IDs with the SQL rows open and returns an error. MDD delivers model objects
-after the driver closes the rows so model callbacks can use the same transaction.
-Execution on other drivers fails with `driver.ErrSQLUnsupported`.
+Structured queries always use `driver.Transaction.Fetch`, including when
+`driver.Query.SQLFilters` contains native predicates. Raw SQL statements are
+held by the set and sent directly to `driver.SQLTransaction.FetchSQL`. MySQL
+and SQLite buffer results and close the SQL rows before invoking callbacks
+in either method. Drivers without SQL support return
+`driver.ErrSQLUnsupported` for SQL predicates and raw queries.
 
 `ctx.RawSQLTransaction(source)` returns the context's raw driver transaction
 with SQL support. MySQL and SQLite implement `driver.SQLTransaction`, which
 provides both `FetchSQL` and `ExecSQL`. For other drivers,
 `RawSQLTransaction` panics with `driver.ErrSQLUnsupported`.
 
+`FetchSQL` calls `func(row []any) error` for each row. Values follow the SQL
+column order and use Go types based on the SQL result types. Text is `string`,
+binary data is `[]byte`, and `NULL` is `nil`. MySQL returns unsigned integers
+as `uint64` and `DECIMAL` values as strings to preserve precision. SQLite uses
+its storage types, including `int64` for `INTEGER` and `float64` for `REAL`.
+When several MDD types share a physical SQL type, as with SQLite booleans and
+integers, `FetchSQL` uses the physical type.
+
+You can retain row slices and use the same transaction inside the callback.
+`driver.ErrBreak` stops delivery of the buffered rows successfully.
+
 ```go
 tx := ctx.RawSQLTransaction("main")
-if _, err := tx.ExecSQL("UPDATE orders SET amount = ? WHERE id = ?", amount, orderID); err != nil {
+if err := tx.FetchSQL("SELECT status, COUNT(*) FROM orders GROUP BY status", nil, func(row []any) error {
+    fmt.Println(row[0], row[1])
+    return nil
+}); err != nil {
     panic(err)
 }
 ```
 
-`ExecSQL` returns the driver's `sql.Result` and error. Supply trusted SQL and
-pass values as parameters. As with other raw writes, model hooks and cache
-invalidation are bypassed. The database's transaction rules apply, including
-any implicit commits for DDL.
+```go
+tx := ctx.RawSQLTransaction("main")
+var affectedRows int64
+if err := tx.ExecSQL("UPDATE orders SET amount = ? WHERE id = ?", []any{amount, orderID}, nil, &affectedRows); err != nil {
+    panic(err)
+}
+```
+
+`ExecSQL` accepts the SQL arguments as a slice and returns an error. Pass a
+non-nil `*int64` for the last inserted ID or affected row count, and `nil` for
+each result you want to skip. Supply trusted SQL and pass values as parameters.
+As with other raw writes, model hooks and cache invalidation are bypassed. The
+database's transaction rules apply, including any implicit commits for DDL.

@@ -210,41 +210,54 @@ func (ctx *Context) txDelete(obj *object, exists bool) {
 	}
 }
 
-func (ctx *Context) txFetch(tab *metaTable, query *driver.Query, fetcher func(uint64) error) {
+func (ctx *Context) txFetch(
+	tab *metaTable,
+	query *driver.Query,
+	rawSQL *driver.SQLExpression,
+	fetcher func(uint64) error,
+) {
 	check(ctx.Err())
 	ctx.flush()
 	tx := ctx.transaction(tab.Database)
-	sqlTx, supportsSQL := tx.(driver.SQLTransaction)
-	rawSQL := query.RawSQL
-	if (rawSQL != nil || len(query.SQLFilters) != 0) && !supportsSQL {
-		panic(driver.ErrSQLUnsupported)
-	}
-	if rawSQL == nil {
-		_, err := tx.Fetch(query, func(id uint64, _ []any) error { return fetcher(id) })
-		check(err)
+	if rawSQL != nil {
+		sqlTx, ok := tx.(driver.SQLTransaction)
+		if !ok {
+			panic(driver.ErrSQLUnsupported)
+		}
+		check(sqlTx.FetchSQL(rawSQL.Text, rawSQL.Args, func(row []any) error {
+			if len(row) == 0 {
+				return errors.New("SQL query must return an ID in the first column")
+			}
+			id, err := parseSQLID(row[0])
+			if err != nil {
+				return err
+			}
+			return fetcher(id)
+		}))
 		return
 	}
-	if query.Index != "" || len(query.Joins) != 0 || len(query.Fields) != 0 || len(query.Filters) != 0 ||
-		len(query.SQLFilters) != 0 || len(query.Order) != 0 || query.Offset != "" {
-		panic(errors.New("raw SQL query cannot be combined with an index, joins, selected fields, filters, ordering, or offset"))
-	}
-	// Close the SQL rows before delivering IDs so model callbacks can use the transaction.
-	var ids []uint64
-	check(sqlTx.FetchSQL(rawSQL.Text, rawSQL.Args, func(id uint64) error {
-		ids = append(ids, id)
-		if query.Limit > 0 && int64(len(ids)) == query.Limit {
-			return driver.ErrBreak
+	_, err := tx.Fetch(query, func(id uint64, _ []any) error { return fetcher(id) })
+	check(err)
+}
+
+func parseSQLID(value any) (uint64, error) {
+	switch v := value.(type) {
+	case uint64:
+		return v, nil
+	case int64:
+		if v >= 0 {
+			return uint64(v), nil
 		}
-		return nil
-	}))
-	for _, id := range ids {
-		if err := fetcher(id); err != nil {
-			if driver.IsBreak(err) {
-				break
-			}
-			check(err)
-		}
+	case []byte:
+		value = string(v)
+	case nil:
+		return 0, errors.New("SQL query returned a NULL ID")
 	}
+	id, err := strconv.ParseUint(fmt.Sprint(value), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("SQL query returned an invalid ID: %w", err)
+	}
+	return id, nil
 }
 
 func (ctx *Context) flush() {

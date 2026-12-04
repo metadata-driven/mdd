@@ -12,8 +12,7 @@ type Query struct {
 	Offset  string        `json:"offset,omitempty"`
 	Extra   any           `json:"extra,omitempty"`
 
-	// RawSQL selects IDs through SQLTransaction.FetchSQL.
-	RawSQL     *SQLExpression  `json:"raw_sql,omitempty"`
+	// SQLFilters adds native SQL predicates to a structured Fetch query.
 	SQLFilters []SQLExpression `json:"sql_filters,omitempty"`
 }
 

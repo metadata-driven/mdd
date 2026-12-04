@@ -4,6 +4,7 @@ package sqlquery
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -126,30 +127,73 @@ func AppendSQLFilters(where []string, args []any, filters []driver.SQLExpression
 	return where, args, nil
 }
 
-// ScanIDs delivers a single column of nonzero IDs and closes the rows.
-func ScanIDs(rows *sql.Rows, fn func(uint64) error) error {
+// FetchRows buffers SQL rows and closes them before calling fn.
+func FetchRows(rows *sql.Rows, decode func(*sql.ColumnType, any) (any, error), fn func([]any) error) error {
 	defer rows.Close()
-	columns, err := rows.Columns()
+	columns, err := rows.ColumnTypes()
 	if err != nil {
 		return err
 	}
-	if len(columns) != 1 {
-		return errors.New("SQL query must return one ID column")
+	values := make([]any, len(columns))
+	dest := make([]any, len(columns))
+	for i := range values {
+		dest[i] = &values[i]
 	}
+	var result [][]any
 	for rows.Next() {
-		var id uint64
-		if err := rows.Scan(&id); err != nil {
+		if err := rows.Scan(dest...); err != nil {
 			return err
 		}
-		if id == 0 {
-			return errors.New("SQL query returned a zero ID")
+		result = append(result, slices.Clone(values))
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, row := range result {
+		for i, value := range row {
+			if value == nil {
+				continue
+			}
+			decoded, err := decode(columns[i], value)
+			if err != nil {
+				return fmt.Errorf("SQL column %q: %w", columns[i].Name(), err)
+			}
+			row[i] = decoded
 		}
-		if err := fn(id); err != nil {
+		if err := fn(row); err != nil {
 			if driver.IsBreak(err) {
-				return rows.Close()
+				return nil
 			}
 			return err
 		}
 	}
-	return rows.Err()
+	return nil
+}
+
+// ReadExecResult copies the requested result values after the reads succeed.
+func ReadExecResult(result sql.Result, lastInsertID, affectedRows *int64) error {
+	var id, count int64
+	var err error
+	if lastInsertID != nil {
+		id, err = result.LastInsertId()
+		if err != nil {
+			return err
+		}
+	}
+	if affectedRows != nil {
+		count, err = result.RowsAffected()
+		if err != nil {
+			return err
+		}
+	}
+	if lastInsertID != nil {
+		*lastInsertID = id
+	}
+	if affectedRows != nil {
+		*affectedRows = count
+	}
+	return nil
 }

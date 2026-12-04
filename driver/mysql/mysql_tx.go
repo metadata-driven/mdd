@@ -366,9 +366,6 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) 
 	if query == nil || fn == nil {
 		return "", fmt.Errorf("mysql: query and callback are required")
 	}
-	if query.RawSQL != nil {
-		return "", errors.New("mysql: use FetchSQL for a raw SQL query")
-	}
 	if query.Extra != nil {
 		return "", fmt.Errorf("mysql: extended queries are not supported")
 	}
@@ -549,15 +546,19 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) 
 }
 
 // ExecSQL executes a native statement in the current transaction.
-func (t *transaction) ExecSQL(statement string, args ...any) (sql.Result, error) {
+func (t *transaction) ExecSQL(statement string, args []any, lastInsertID, affectedRows *int64) error {
 	if strings.TrimSpace(statement) == "" {
-		return nil, errors.New("mysql: SQL statement is required")
+		return errors.New("mysql: SQL statement is required")
 	}
-	return t.dbTx.ExecContext(t.ctx, t.traceSQL(statement), args...)
+	result, err := t.dbTx.ExecContext(t.ctx, t.traceSQL(statement), args...)
+	if err != nil {
+		return err
+	}
+	return sqlquery.ReadExecResult(result, lastInsertID, affectedRows)
 }
 
-// FetchSQL streams record IDs from a native read query.
-func (t *transaction) FetchSQL(statement string, args []any, fn func(uint64) error) error {
+// FetchSQL delivers rows from a native read query.
+func (t *transaction) FetchSQL(statement string, args []any, fn func([]any) error) error {
 	if strings.TrimSpace(statement) == "" || fn == nil {
 		return errors.New("mysql: SQL statement and callback are required")
 	}
@@ -565,7 +566,26 @@ func (t *transaction) FetchSQL(statement string, args []any, fn func(uint64) err
 	if err != nil {
 		return err
 	}
-	return sqlquery.ScanIDs(rows, fn)
+	return sqlquery.FetchRows(rows, readSQLValue, fn)
+}
+
+func readSQLValue(column *sql.ColumnType, value any) (any, error) {
+	typeName := column.DatabaseTypeName()
+	if strings.HasPrefix(typeName, "UNSIGNED ") {
+		var unsigned sql.Null[uint64]
+		err := unsigned.Scan(value)
+		return unsigned.V, err
+	}
+	if number, ok := value.(float32); ok {
+		return float64(number), nil
+	}
+	if data, ok := value.([]byte); ok {
+		switch typeName {
+		case "CHAR", "VARCHAR", "TINYTEXT", "TEXT", "MEDIUMTEXT", "LONGTEXT", "ENUM", "SET", "JSON", "DECIMAL", "TIME":
+			return string(data), nil
+		}
+	}
+	return value, nil
 }
 
 func (t *transaction) traceSQL(q string) string {

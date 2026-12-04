@@ -2,9 +2,7 @@ package driver
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"net/http"
 
 	"github.com/goldic/js"
 )
@@ -50,29 +48,30 @@ type Transaction interface {
 	// Values use the types described by DataType. A missing joined record supplies
 	// nil for its fields. With no fields, data is nil.
 	// Non-empty file values must be read within this transaction.
+	// The callback may use the transaction.
 	// Fetch stops successfully on ErrBreak and returns the offset of the last delivered record.
 	// Other callback errors are returned to the caller.
+	// Drivers that cannot apply Query.SQLFilters return ErrSQLUnsupported.
 	// Treat the query and its values as read-only for the duration of the call.
 	Fetch(*Query, func(id uint64, data []any) error) (nextOffset string, err error)
 }
 
-// SQLTransaction supports SQLFilters in Fetch and native SQL statements.
+// SQLTransaction supports native SQL statements.
 type SQLTransaction interface {
 	Transaction
 
-	// FetchSQL streams a single column of record IDs from a native read query.
-	// ErrBreak stops iteration successfully. Other callback errors are returned.
-	// The callback runs with the rows open. Use the transaction after FetchSQL returns.
-	FetchSQL(statement string, args []any, fn func(id uint64) error) error
+	// FetchSQL delivers rows from a native read query in SQL column order.
+	// Values are Go primitives derived from the SQL result types. Binary values
+	// use []byte, and SQL NULL uses nil.
+	// Each callback receives its own row slice and may retain it after returning.
+	// The callback may use the transaction. ErrBreak stops delivery successfully.
+	// Other callback errors are returned.
+	FetchSQL(sqlStatement string, args []any, fn func(row []any) error) error
 
-	// ExecSQL executes a statement in the current transaction and returns its result.
-	ExecSQL(statement string, args ...any) (sql.Result, error)
+	// ExecSQL executes a statement in the current transaction. On success it
+	// writes the requested result values to the non-nil output pointers.
+	ExecSQL(sqlStatement string, args []any, lastInsertID *int64, affectedRows *int64) error
 }
-
-type notFoundError struct{}
-
-func (notFoundError) Error() string   { return "mdd: object not found" }
-func (notFoundError) StatusCode() int { return http.StatusNotFound }
 
 // DataObject maps column names to their values.
 type DataObject = js.Object
@@ -99,3 +98,8 @@ func IsBreak(err error) bool {
 func IsLockError(err error) bool {
 	return err == ErrLock || errors.Is(err, ErrLock)
 }
+
+type notFoundError struct{}
+
+func (notFoundError) Error() string   { return "mdd: object not found" }
+func (notFoundError) StatusCode() int { return 404 }

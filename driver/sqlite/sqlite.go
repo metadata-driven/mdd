@@ -733,9 +733,6 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 	if q == nil || fn == nil {
 		return "", errors.New("sqlite: query and callback are required")
 	}
-	if q.RawSQL != nil {
-		return "", errors.New("sqlite: use FetchSQL for a raw SQL query")
-	}
 	if q.Extra != nil {
 		return "", errors.New("sqlite: extended queries are not supported")
 	}
@@ -908,16 +905,19 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 }
 
 // ExecSQL executes a native statement in the current transaction.
-func (t *transaction) ExecSQL(statement string, args ...any) (sql.Result, error) {
+func (t *transaction) ExecSQL(statement string, args []any, lastInsertID, affectedRows *int64) error {
 	if strings.TrimSpace(statement) == "" {
-		return nil, errors.New("sqlite: SQL statement is required")
+		return errors.New("sqlite: SQL statement is required")
 	}
 	result, err := t.tx.ExecContext(t.ctx, statement, args...)
-	return result, lockError(err)
+	if err != nil {
+		return lockError(err)
+	}
+	return lockError(sqlquery.ReadExecResult(result, lastInsertID, affectedRows))
 }
 
-// FetchSQL streams record IDs from a native read query.
-func (t *transaction) FetchSQL(statement string, args []any, fn func(uint64) error) error {
+// FetchSQL delivers rows from a native read query.
+func (t *transaction) FetchSQL(statement string, args []any, fn func([]any) error) error {
 	if strings.TrimSpace(statement) == "" || fn == nil {
 		return errors.New("sqlite: SQL statement and callback are required")
 	}
@@ -925,5 +925,15 @@ func (t *transaction) FetchSQL(statement string, args []any, fn func(uint64) err
 	if err != nil {
 		return lockError(err)
 	}
-	return lockError(sqlquery.ScanIDs(rows, fn))
+	return lockError(sqlquery.FetchRows(rows, readSQLValue, fn))
+}
+
+func readSQLValue(column *sql.ColumnType, value any) (any, error) {
+	switch column.DatabaseTypeName() {
+	case "BOOL", "BOOLEAN":
+		if number, ok := value.(int64); ok {
+			return number != 0, nil
+		}
+	}
+	return value, nil
 }

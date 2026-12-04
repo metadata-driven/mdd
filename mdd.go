@@ -97,7 +97,7 @@ func NewQuery[T any, P interface {
 }
 
 // NewSQLQuery creates a set for T using a driver-native SQL query.
-// Supply a trusted read query returning one column of IDs from T's primary
+// Supply a trusted read query returning IDs in the first column from T's primary
 // table. Express filtering, ordering and offsets in the statement.
 func NewSQLQuery[T any, P interface {
 	*S

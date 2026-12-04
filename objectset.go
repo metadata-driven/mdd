@@ -12,9 +12,10 @@ import (
 
 // ObjectSet queries one model selected at runtime.
 type ObjectSet struct {
-	ctx   *Context
-	tab   *metaTable
-	query *driver.Query
+	ctx    *Context
+	tab    *metaTable
+	query  *driver.Query
+	rawSQL *driver.SQLExpression
 }
 
 // NewSet returns a set by model name or set name.
@@ -81,7 +82,7 @@ func (s *ObjectSet) applyAttrQuery(attr *metaAttribute, owner any) {
 }
 
 // NewSQLQuery creates a model set selected by a driver-native SQL query.
-// The query must return one column of model IDs.
+// The first column must contain model IDs. The statement controls selection.
 func (ctx *Context) NewSQLQuery(name, statement string, args ...any) *ObjectSet {
 	return ctx.NewSet(name).withSQLQuery(statement, args)
 }
@@ -142,7 +143,7 @@ func (s *ObjectSet) Delete() {
 	s.ctx.checkWritable()
 	ids := s.IDs()
 	for _, id := range ids {
-		s.ctx.newObject(s.tab, id).Delete()
+		s.objectByID(id).Delete()
 	}
 }
 
@@ -174,9 +175,13 @@ func (s *ObjectSet) seqIDs() iter.Seq[uint64] {
 	if s == nil {
 		return func(func(uint64) bool) {}
 	}
-	query := s.copyQuery()
+	rawSQL := s.rawSQL
+	var query *driver.Query
+	if rawSQL == nil {
+		query = s.copyQuery()
+	}
 	return func(yield func(uint64) bool) {
-		s.ctx.txFetch(s.tab, query, func(id uint64) error {
+		s.ctx.txFetch(s.tab, query, rawSQL, func(id uint64) error {
 			if !yield(id) {
 				return driver.ErrBreak
 			}
@@ -263,7 +268,7 @@ func (s *ObjectSet) Order(names ...string) *ObjectSet {
 	return s
 }
 
-// Limit sets the maximum number of results. Zero removes the limit.
+// Limit sets the maximum number of results of a structured query. Zero removes the limit.
 func (s *ObjectSet) Limit(n int64) *ObjectSet {
 	if s == nil {
 		return nil
@@ -299,7 +304,7 @@ func (s *ObjectSet) withSQLQuery(statement string, args []any) *ObjectSet {
 		return nil
 	}
 	expression := newSQLExpression(statement, args)
-	s.query.RawSQL = &expression
+	s.rawSQL = &expression
 	return s
 }
 
@@ -329,7 +334,7 @@ func (s *ObjectSet) Exists() bool {
 	if s == nil {
 		return false
 	}
-	return s.firstID(s.query) != 0
+	return s.firstID() != 0
 }
 
 func (s *ObjectSet) First() Object {
@@ -340,7 +345,7 @@ func (s *ObjectSet) first() *object {
 	if s == nil {
 		return nil
 	}
-	return s.objectByID(s.firstID(s.query))
+	return s.objectByID(s.firstID())
 }
 
 func (s *ObjectSet) Last() Object {
@@ -351,12 +356,10 @@ func (s *ObjectSet) last() *object {
 	if s == nil {
 		return nil
 	}
-	query := s.copyQuery()
 	var lastID uint64
-	s.ctx.txFetch(s.tab, query, func(id uint64) error {
+	for id := range s.seqIDs() {
 		lastID = id
-		return nil
-	})
+	}
 	return s.objectByID(lastID)
 }
 
@@ -369,8 +372,8 @@ func (s *ObjectSet) findOrAdd() *object {
 		return result
 	}
 	result := s.add()
-	if result == nil {
-		return nil
+	if result == nil || s.rawSQL != nil {
+		return result
 	}
 	for _, filter := range s.query.Filters {
 		if filter.Source == "" && filter.Column != "id" && (filter.Op == "" || filter.Op == driver.OpEqual) && len(filter.Values) > 0 {
@@ -422,12 +425,12 @@ func (s *ObjectSet) withFilter(name string, value any) *ObjectSet {
 	return set.Filter(name, value)
 }
 
-func (s *ObjectSet) firstID(query *driver.Query) (result uint64) {
-	q := *query
-	q.Limit = 1
-	s.ctx.txFetch(s.tab, &q, func(id uint64) error {
+func (s *ObjectSet) firstID() (result uint64) {
+	query := *s.query
+	query.Limit = 1
+	s.ctx.txFetch(s.tab, &query, s.rawSQL, func(id uint64) error {
 		result = id
 		return driver.ErrBreak
 	})
-	return result
+	return
 }

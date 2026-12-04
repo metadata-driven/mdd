@@ -2,7 +2,6 @@ package mdd
 
 import (
 	"iter"
-	"slices"
 
 	"github.com/metadata-driven/mdd/driver"
 	"github.com/metadata-driven/mdd/meta"
@@ -54,9 +53,7 @@ func (s *Set[T]) Delete() {
 }
 
 func (s *Set[T]) IDs() []uint64 {
-	return slices.Collect(mapSeq(s.objectSet().all(), func(obj *object) uint64 {
-		return obj.modelObject().ID()
-	}))
+	return s.objectSet().IDs()
 }
 
 // All executes the query when iteration begins.
@@ -112,7 +109,7 @@ func (s *Set[T]) Order(names ...string) *Set[T] {
 	return s
 }
 
-// Limit sets the maximum number of results. Zero removes the limit.
+// Limit sets the maximum number of results of a structured query. Zero removes the limit.
 func (s *Set[T]) Limit(n int64) *Set[T] {
 	s.objectSet().Limit(n)
 	return s

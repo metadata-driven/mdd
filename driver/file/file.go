@@ -514,7 +514,7 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 		return "", err
 	}
 	if q != nil {
-		if q.RawSQL != nil || len(q.SQLFilters) != 0 {
+		if len(q.SQLFilters) != 0 {
 			return "", driver.ErrSQLUnsupported
 		}
 		plan, err := query.Resolve(t.conn.schema, q)
