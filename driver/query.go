@@ -4,8 +4,8 @@ package driver
 type Query struct {
 	Table   string        `json:"table"`
 	Index   string        `json:"index,omitempty"`
-	Joins   []QueryJoin   `json:"joins,omitempty"`
 	Fields  []QueryField  `json:"fields,omitempty"`
+	Joins   []QueryJoin   `json:"joins,omitempty"`
 	Filters []QueryFilter `json:"filters,omitempty"`
 	Order   []QueryOrder  `json:"order,omitempty"`
 	Limit   int64         `json:"limit,omitempty"`

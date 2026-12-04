@@ -181,7 +181,7 @@ func (s *ObjectSet) seqIDs() iter.Seq[uint64] {
 		query = s.copyQuery()
 	}
 	return func(yield func(uint64) bool) {
-		s.ctx.txFetch(s.tab, query, rawSQL, func(id uint64) error {
+		s.ctx.txFetch(s.tab, query, rawSQL, func(id uint64, _ []any) error {
 			if !yield(id) {
 				return driver.ErrBreak
 			}
@@ -428,7 +428,7 @@ func (s *ObjectSet) withFilter(name string, value any) *ObjectSet {
 func (s *ObjectSet) firstID() (result uint64) {
 	query := *s.query
 	query.Limit = 1
-	s.ctx.txFetch(s.tab, &query, s.rawSQL, func(id uint64) error {
+	s.ctx.txFetch(s.tab, &query, s.rawSQL, func(id uint64, _ []any) error {
 		result = id
 		return driver.ErrBreak
 	})

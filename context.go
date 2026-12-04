@@ -214,7 +214,7 @@ func (ctx *Context) txFetch(
 	tab *metaTable,
 	query *driver.Query,
 	rawSQL *driver.SQLExpression,
-	fetcher func(uint64) error,
+	fetcher func(uint64, []any) error,
 ) {
 	check(ctx.Err())
 	ctx.flush()
@@ -232,11 +232,11 @@ func (ctx *Context) txFetch(
 			if err != nil {
 				return err
 			}
-			return fetcher(id)
+			return fetcher(id, row[1:])
 		}))
 		return
 	}
-	_, err := tx.Fetch(query, func(id uint64, _ []any) error { return fetcher(id) })
+	_, err := tx.Fetch(query, fetcher)
 	check(err)
 }
 
