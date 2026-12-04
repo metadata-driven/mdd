@@ -104,7 +104,7 @@ func TestParseYAMLRejectsUnsupportedSyntax(t *testing.T) {
 func TestParseYAMLRejectsInvalidTypeExpressions(t *testing.T) {
 	for _, expression := range []string{
 		"string(-1)", "string(abc)", "string(10,20)",
-		"number(0,0)", "number(6,12)", "number(12,-1)", "number(12)", "number(12,2,1)",
+		"number(0,0)", "number(6,12)", "number(12,-1)", "number(12,)", "number(12,2,1)",
 		"file(10)", "file[]", "bool(flag)", "string[][]", "[]string", "set<enum>",
 		"set<string>", "set<user>[]", "set<user", "user(1)",
 	} {

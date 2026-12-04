@@ -50,11 +50,13 @@ func parseValueType(spec string) (result valueType) {
 			}
 			result.length = valueTypeInteger(args[0], original)
 		case TypeNumber:
-			if len(args) != 2 {
-				panic(fmt.Errorf("invalid type %q: number requires precision and scale", original))
+			if len(args) > 2 {
+				panic(fmt.Errorf("invalid type %q: number accepts precision and an optional scale", original))
 			}
 			result.precision = valueTypeInteger(args[0], original)
-			result.scale = valueTypeInteger(args[1], original)
+			if len(args) == 2 {
+				result.scale = valueTypeInteger(args[1], original)
+			}
 			if result.precision <= 0 {
 				panic(fmt.Errorf("invalid type %q: precision must be greater than zero", original))
 			}

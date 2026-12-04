@@ -550,6 +550,7 @@ enum uses its path, for example `set<user.type>`.
 | `bool` | Boolean value. |
 | `int` | Signed integer. |
 | `number` | Exact numeric value with provider defaults. |
+| `number(p)` | Exact numeric value with precision `p` and scale `0`. Equivalent to `number(p,0)`. |
 | `number(p,s)` | Exact numeric value with precision and scale. |
 | `datetime` | Date and time value. |
 | `string` | String with provider defaults. |
@@ -558,6 +559,10 @@ enum uses its path, for example `set<user.type>`.
 | `binary(n)` | Binary data with a maximum length of `n` bytes; `0` means no declared length limit. |
 | `file` | Binary data accessed through a stream. |
 | `json` | JSON-compatible structured value. |
+
+For parameterized `number` types, precision is the total number of decimal
+digits and must be positive. Scale is the number of fractional digits and must
+be between zero and precision, inclusive.
 
 Attribute length limits are specified by the author. The metadata format does not
 impose a universal maximum; providers and databases may impose their own limits.
@@ -570,6 +575,9 @@ Examples:
 
 - name: amount
   type: number(12,6)
+
+- name: units
+  type: number(15)
 
 - name: birthday
   type: datetime
