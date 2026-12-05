@@ -100,13 +100,13 @@ and their case sensitivity, is outside this specification. These rules depend
 on the template engine chosen by an implementation. The examples below and
 elsewhere in this document use one possible syntax for illustration; they do
 not prescribe that syntax. They illustrate the Go template engine
-[xtpl](https://github.com/goldic/xtpl) configured with `{...}` delimiters; other
+[xtpl](https://github.com/goldic/xtpl) configured with `{{...}}` delimiters; other
 template engines may be used:
 
 ```yaml
-to_title: '{login}'
-to_description: '{display_name}'
-to_icon: '{type.icon}'
+to_title: '{{login}}'
+to_description: '{{display_name}}'
+to_icon: '{{type.icon}}'
 ```
 
 The metadata parser stores template expressions as strings without interpreting
@@ -341,9 +341,9 @@ models:
     title: User
     description: Application user
     icon: 👤
-    to_title: '{login}'
-    to_description: '{UID} @{login} ({display_name})'
-    to_icon: '{type.icon}'
+    to_title: '{{login}}'
+    to_description: '{{UID}} @{{login}} ({{display_name}})'
+    to_icon: '{{type.icon}}'
     source: db1
 
     domains: [shop, game]
@@ -392,9 +392,9 @@ An instance uses `to_title`, `to_description`, and `to_icon`. Each field can
 be a literal or a template.
 
 ```yaml
-to_title: '{login}'
-to_icon: '{type.icon}'
-to_description: '{UID} @{login} ({display_name})'
+to_title: '{{login}}'
+to_icon: '{{type.icon}}'
+to_description: '{{UID}} @{{login}} ({{display_name}})'
 ```
 
 Templates are evaluated in the context of the current model instance. Access to
@@ -405,13 +405,13 @@ last update time. Omit it when the title provides enough context. Use the
 model's `description` for information about the type.
 
 When `to_title` is omitted or empty, the Go runtime selects one title expression
-when it builds the model's schema. It chooses `{title}` for a declared stored
-scalar string `title` attribute, then `{name}` for a `name` attribute of the same
-type, and `{UID}` when neither qualifies. The same configured text parser
+when it builds the model's schema. It chooses `{{title}}` for a declared stored
+scalar string `title` attribute, then `{{name}}` for a `name` attribute of the same
+type, and `{{UID}}` when neither qualifies. The same configured text parser
 compiles default and explicit title expressions. The template result supplies
 the title, including an empty string.
 
-With the default parser, `{UID}` returns the model path and ID, as in
+With the default parser, `{{UID}}` returns the model path and ID, as in
 `user-123`, and can write a new record to assign its ID. The title is empty if no
 ID is available.
 
@@ -482,10 +482,10 @@ left-to-right interface).
       icon: '€'
 
 - name: amount
-  title: 'Enter amount in {currency.title}'
-  description: 'Order amount in {currency.title}'
-  icon: '{currency.icon}'
-  unit: '{currency.title}'
+  title: 'Enter amount in {{currency.title}}'
+  description: 'Order amount in {{currency.title}}'
+  icon: '{{currency.icon}}'
+  unit: '{{currency.title}}'
   type: number(12,2)
   format: '#,##0.00'
 ```
@@ -672,7 +672,7 @@ applies to each byte sequence, not to the encoded string or the number of items.
 ```yaml
 - name: orders
   type: set<order>
-  query: 'from(orders) where(user={id}) order(ts)'
+  query: 'from(orders) where(user={{id}}) order(ts)'
 ```
 
 It is not stored as one attribute value. The runtime exposes query/set behavior
@@ -910,7 +910,7 @@ collection. Query execution remains subject to provider support.
 ```yaml
 - name: orders
   type: set<order>
-  query: 'from(orders) where(user={id}) order(ts)'
+  query: 'from(orders) where(user={{id}}) order(ts)'
 ```
 
 For a model, `from(...)` names the value of its `set` property, never the model
@@ -926,7 +926,7 @@ When `set<T>` has one unambiguous canonical set, `from(...)` may be omitted:
 ```yaml
 - name: recent_orders
   type: set<order>
-  query: 'where(user={id}) order(ts)'
+  query: 'where(user={{id}}) order(ts)'
 ```
 
 The query is kept as written in metadata. When it is executed, `orders` from
@@ -1101,11 +1101,11 @@ type: datetime        # one temporal value type
 format: 'dd.MM.yyyy'  # concrete input and display pattern
 
 title: User           # model definition title
-to_title: '{login}'    # literal or computed instance title
+to_title: '{{login}}'    # literal or computed instance title
 set: users            # ordinary model property; creates no metadata node
 set_title: Users
 
-unit: '{currency.title}'
+unit: '{{currency.title}}'
 
 items:
   - name: super_admin

@@ -138,10 +138,10 @@ use the main record's ID. Joins are supported by mem, JSON, YAML, file, MySQL,
 and SQLite drivers, with each driver's existing restrictions on filtering and ordering.
 
 `Set.Query` adds conditions and ordering from an xquery expression. The set's
-model is the default `from`, and `{...}` expressions are evaluated against the
+model is the default `from`, and `{{...}}` expressions are evaluated against the
 application context. Existing conditions and ordering remain first; specified
 nonzero limits and nonempty offsets replace the previous values. Use `Limit(0)`
-or `Offset("")` to clear them. Queries without `{...}` expressions are cached
+or `Offset("")` to clear them. Queries without `{{...}}` expressions are cached
 per application schema and source. Sets share cached query elements and keep
 their own query state when adding conditions or changing ordering.
 
@@ -204,7 +204,7 @@ mutable storage. IDs, set attributes, and fields fixed in a predefined item's
 `object.NewAttrSet(name)` builds an `*mdd.ObjectSet` from the attribute's
 metadata query in the object's transaction context. `mdd.AttrSet[T](object, name)`
 builds a typed set in the same context.
-It evaluates `{...}` expressions against the object using its Go methods and
+It evaluates `{{...}}` expressions against the object using its Go methods and
 stored attributes, parses the result with `xquery`, and translates its
 filters, ordering, limit and offset into a driver query. Each call creates an
 independent set. Query fields may follow single model references, for example
@@ -222,8 +222,10 @@ Metadata stores template expressions as strings. The first `Application.Open`
 for a configuration compiles and caches model `to_title`, `to_description`, and
 `to_icon` templates and attribute `query` and `lookup` expressions. It reports
 syntax errors with the metadata path and field. Applications can replace
-`mdd.TemplateEngine.Text` and `mdd.TemplateEngine.Query` before opening. The
-default query template parser uses JSON escaping. The shared schema captures
+`mdd.TemplateEngine.Text` and `mdd.TemplateEngine.Query` before opening. Both
+default parsers use `{{...}}` for expressions and treat single braces as
+literal text. The query parser JSON-encodes expression results before passing
+the rendered query to `xquery`. The shared schema captures
 the configured parsers when it is prepared for the first `Open()`.
 `Set.Query` expressions are compiled and cached on first use. Rendered set
 queries are parsed when used, with the set as their default source.
@@ -235,12 +237,12 @@ A model's `title`, `description`, and `icon` describe the model definition.
 expressions.
 
 When `to_title` is omitted or empty, the runtime selects one expression for the
-model during schema initialization. It chooses `{title}` for a declared stored
-scalar string `title` attribute, then `{name}` for a `name` attribute of the
-same type, and `{UID}` when neither qualifies. The template result supplies the
+model during schema initialization. It chooses `{{title}}` for a declared stored
+scalar string `title` attribute, then `{{name}}` for a `name` attribute of the
+same type, and `{{UID}}` when neither qualifies. The template result supplies the
 title, including an empty string.
 
-With the default parser, `{UID}` calls `Object.UID()` to return a value such as
+With the default parser, `{{UID}}` calls `Object.UID()` to return a value such as
 `user-123`. This can write a new record to assign its ID. The title is empty if
 no ID is available, as when the record was deleted before its first write. An
 omitted or empty `to_description` or `to_icon` yields an empty string.

@@ -60,9 +60,9 @@ func TestSetQuery(t *testing.T) {
 		filtered := ctx.Orders().Filter("user", alice).Query("where(status=placed) order(amount desc) limit(1)")
 		assertIDs(t, filtered.IDs(), []uint64{orderID2})
 		assertIDs(t, mdd.NewQuery[Order](ctx, "from(orders) where(status=placed) order(amount)").IDs(), []uint64{orderID1, orderID2, orderID3})
-		assertIDs(t, ctx.Orders().Query("where(status={QueryStatus}) order(amount desc)").IDs(), []uint64{orderID3, orderID2, orderID1})
+		assertIDs(t, ctx.Orders().Query("where(status={{QueryStatus}}) order(amount desc)").IDs(), []uint64{orderID3, orderID2, orderID1})
 		alice.SetName("draft")
-		assertIDs(t, ctx.Orders().Query("where(status={QueryStatus}) order(amount desc)").IDs(), []uint64{draftID})
+		assertIDs(t, ctx.Orders().Query("where(status={{QueryStatus}}) order(amount desc)").IDs(), []uint64{draftID})
 		assertIDs(t, ctx.Orders().Order("user").Limit(1).Query("where(status=placed) order(amount desc) limit(3)").IDs(), []uint64{orderID2, orderID1, orderID3})
 
 		// Reusing a cached expression must not reuse another set's filters or limit.

@@ -25,10 +25,10 @@ var TemplateEngine = struct {
 	Query TemplateParser
 }{
 	Text: func(expr string) (Template, error) {
-		return xtpl.ParseTemplate(expr, "{", "}", nil)
+		return xtpl.ParseTemplate(expr, "{{", "}}", nil)
 	},
 	Query: func(expr string) (Template, error) {
-		return xtpl.ParseTemplate(expr, "{", "}", func(value any) io.Reader {
+		return xtpl.ParseTemplate(expr, "{{", "}}", func(value any) io.Reader {
 			if xtpl.IsNil(value) {
 				value = nil
 			}
@@ -77,11 +77,11 @@ func (s *schema) warmTemplates() error {
 		table := s.tables[model.Name()]
 		toTitleExpr := model.ToTitle()
 		if toTitleExpr == "" {
-			toTitleExpr = "{UID}"
+			toTitleExpr = "{{UID}}"
 			if table.hasAttr("title", driver.TypeString) {
-				toTitleExpr = "{title}"
+				toTitleExpr = "{{title}}"
 			} else if table.hasAttr("name", driver.TypeString) {
-				toTitleExpr = "{name}"
+				toTitleExpr = "{{name}}"
 			}
 		}
 		for _, field := range []struct {

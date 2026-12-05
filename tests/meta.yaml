@@ -30,9 +30,9 @@ models:
     title: User
     description: Application user
     icon: 👤
-    to_title: '@{login} ({name})'
-    to_description: '{preferredStatus}'
-    to_icon: '{type.icon}'
+    to_title: '@{{login}} ({{name}})'
+    to_description: '{{preferredStatus}}'
+    to_icon: '{{type.icon}}'
     source: main
     set: users
     enums:
@@ -117,15 +117,15 @@ models:
 
       - name: orders
         type: set<order>
-        query: 'from(orders) where(user={id}) order(ts)'
+        query: 'from(orders) where(user={{id}}) order(ts)'
 
       - name: recent_orders
         type: set<order>
-        query: 'where(user={id}) where(status=placed) order(ts desc) limit(3)'
+        query: 'where(user={{id}}) where(status=placed) order(ts desc) limit(3)'
 
       - name: preferred_orders
         type: set<order>
-        query: 'where(user={id}) where(status={preferredStatus}) order(ts)'
+        query: 'where(user={{id}}) where(status={{preferredStatus}}) order(ts)'
 
       - name: authorized_users
         type: set<user>
@@ -146,8 +146,8 @@ models:
 
   - name: order
     title: Order
-    to_title: 'Order@{user.login}#{id} {amount}'
-    to_icon: '{status.icon}'
+    to_title: 'Order@{{user.login}}#{{id}} {{amount}}'
+    to_icon: '{{status.icon}}'
     source: main
     set: orders
     attrs:

@@ -69,8 +69,8 @@ models:
     source: main
     set: users
     title: User
-    to_title: '@{login} ({name})'
-    to_icon: '{type.icon}'
+    to_title: '@{{login}} ({{name}})'
+    to_icon: '{{type.icon}}'
     attrs:
       - name: login
         type: string
@@ -87,7 +87,7 @@ models:
             icon: '👤'
       - name: orders
         type: set<order>
-        query: 'where(user={id}) order(amount desc)'
+        query: 'where(user={{id}}) order(amount desc)'
 
   - name: order
     source: main
@@ -99,7 +99,7 @@ models:
         type: number(12,2)
 ```
 
-The `user` model has a `type` enum and a computed `orders` set. Each order stores a reference to its user. The query on `orders` is evaluated for the particular user; `{id}` is replaced with that user's ID.
+The `user` model has a `type` enum and a computed `orders` set. Each order stores a reference to its user. The query on `orders` is evaluated for the particular user; `{{id}}` is replaced with that user's ID.
 
 ### Embed the metadata
 
@@ -393,13 +393,15 @@ Model `datetime` attributes named `created` and `updated` are filled automatical
 The Go runtime uses [xtpl](https://github.com/goldic/xtpl) by default. Model `title`, `description`, and `icon` describe the model definition. The runtime evaluates `to_title`, `to_description`, and `to_icon` against a particular instance. The example in **`models/meta.yaml`** uses two instance templates.
 
 ```yaml
-to_title: '@{login} ({name})'
-to_icon: '{type.icon}'
+to_title: '@{{login}} ({{name}})'
+to_icon: '{{type.icon}}'
 ```
+
+When upgrading existing metadata or queries, replace expression delimiters such as `{id}` with `{{id}}`. The default template parsers now treat single braces as literal text.
 
 For a user with login `alice`, name `Alice` and the `admin` enum value from the example, `user.String()` returns `@alice (Alice)` and `user.Icon()` returns `⭐`. Placeholders can traverse model attributes or resolve Go methods; [`tests/user.go`](tests/user.go) and [`tests/meta.yaml`](tests/meta.yaml) show a computed method used in a template.
 
-When `to_title` is omitted or empty, the runtime chooses `{title}` for a declared stored scalar string `title` attribute, then `{name}` for a `name` attribute of the same type, and `{UID}` when neither qualifies. The selected template can return an empty title. With the default parser, `{UID}` displays a user with ID `123` as `user-123` and can write a new record to assign its ID. The title is empty if no ID is available.
+When `to_title` is omitted or empty, the runtime chooses `{{title}}` for a declared stored scalar string `title` attribute, then `{{name}}` for a `name` attribute of the same type, and `{{UID}}` when neither qualifies. The selected template can return an empty title. With the default parser, `{{UID}}` displays a user with ID `123` as `user-123` and can write a new record to assign its ID. The title is empty if no ID is available.
 
 `mdd.TemplateEngine.Text` and `mdd.TemplateEngine.Query` can be set to custom parsers before the first application opens with a configuration. The shared schema caches compiled templates, including configured and default title expressions, for reuse. See [`template.go`](template.go) and the [runtime reference](docs/runtime.md) for the parser interface.
 
