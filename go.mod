@@ -11,10 +11,10 @@ require (
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/goldic/fsys v0.0.0-20261111155246-a781df5f0df7 // indirect
+	github.com/goldic/fsys v0.3.1-0.20261204124250-ad0fbe5f09f9 // indirect
 )
 
 require (
-	github.com/goldic/xtpl v0.0.0-20261112202925-68d764926c37
+	github.com/goldic/xtpl v0.0.0-20261204131050-0ab4904e6357
 	gopkg.in/yaml.v3 v3.0.1
 )
