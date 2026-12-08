@@ -218,7 +218,8 @@ func (g *generator) group(file *sourceFile, kind token.Token, block bool, matche
 	if block && anchor == nil {
 		code = kind.String() + " (\n" + code + "\n)"
 	}
-	file.edits = append(file.edits, edit{pos, pos, spacing + code + "\n"})
+	// Anchor insertions reuse the line break already present after pos.
+	file.edits = append(file.edits, edit{pos, pos, spacing + code})
 	return nil
 }
 
