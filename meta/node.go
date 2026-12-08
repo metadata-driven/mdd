@@ -25,6 +25,7 @@ type node struct {
 	itemData      js.Object
 	conn          string
 	lookupQuery   string
+	unit          string
 	model         string
 	modelType     reflect.Type
 	set           string
@@ -97,6 +98,7 @@ func (o *node) Title() string       { return o.title }
 func (o *node) Icon() string        { return o.icon }
 func (o *node) Conn() string        { return o.conn }
 func (o *node) LookupQuery() string { return o.lookupQuery }
+func (o *node) Unit() string        { return o.unit }
 func (o *node) Model() string       { return o.model }
 func (o *node) Version() string     { return o.raw.GetStr("version") }
 
@@ -231,6 +233,7 @@ func (o *node) initialize(inlineEnum bool) {
 		}
 	case "attrs":
 		o.lookupQuery = o.text("lookup")
+		o.unit = o.text("unit")
 		if o.raw.Has("indexed") {
 			panic(fmt.Errorf("%s.indexed is unsupported (use index: regular or remove the field)", o.path))
 		}

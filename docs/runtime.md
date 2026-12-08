@@ -190,10 +190,10 @@ normalized values; drivers determine their supported operators and values.
 
 `object.Attr(name)` returns an `*mdd.Attribute` bound to the object, or nil if
 the name is unknown. `object.Attrs()` returns all attributes in metadata order.
-`attr.Meta()` returns the definition. `attr.Value()` and `attr.SetValue(value)`
-follow `object.Get(name)` and `object.Set(name, value)`, including the raw IDs
-returned when reading references. Use `attr.ObjectSet()` for a `set<T>`
-attribute. Like the object, a bound attribute follows its transaction lifetime.
+`attr.Meta()` returns the definition, `attr.Value()` reads the stored value
+(an ID or list of IDs for references), and `attr.SetValue(value)` delegates to
+`object.Set(name, value)`. Use `attr.ObjectSet()` for a `set<T>` attribute. Like
+the object, a bound attribute follows its transaction lifetime.
 
 `attr.UID()` combines the canonical model path, record ID, and attribute
 name, for example `user-3-name`. Use `ctx.AttrByUID(uid)` to resolve the UID
@@ -220,13 +220,13 @@ chosen driver can impose additional query restrictions.
 
 Metadata stores template expressions as strings. The first `Application.Open`
 for a configuration compiles and caches model `to_title`, `to_description`, and
-`to_icon` templates and attribute `query` and `lookup` expressions. It reports
-syntax errors with the metadata path and field. Applications can replace
+`to_icon` templates and attribute `unit`, `query`, and `lookup` expressions. It
+reports syntax errors with the metadata path and field. Applications can replace
 `mdd.TemplateEngine.Text` and `mdd.TemplateEngine.Query` before opening. Both
 default parsers use `{{...}}` for expressions and treat single braces as
-literal text. The query parser JSON-encodes expression results before passing
-the rendered query to `xquery`. The shared schema captures
-the configured parsers when it is prepared for the first `Open()`.
+literal text. The query parser encodes references as IDs before JSON-encoding
+expression results and passing the rendered query to `xquery`. The shared schema
+captures the configured parsers when it is prepared for the first `Open()`.
 `Set.Query` expressions are compiled and cached on first use. Rendered set
 queries are parsed when used, with the set as their default source.
 
@@ -531,9 +531,12 @@ reference resolution. Models embed `mdd.Object` at any field position.
 its field path. The factory uses that path to initialize new objects through
 reflection. Additional fields retain their zero values.
 
-Read model references dynamically with `mdd.Attr[mdd.Object]` or
-`mdd.Attr[[]mdd.Object]`. The attribute metadata identifies the target model.
-`NewSet[T]` still requires a registered model type.
+`Object.Get(name)` reads model references as `mdd.Object` or `[]mdd.Object`,
+and enum references as `mdd.EnumItem` or `[]mdd.EnumItem`. It also returns an
+`*mdd.ObjectSet` for `set<T>` attributes. The attribute metadata identifies the
+target, and a reference uses the registered concrete Go type when available.
+`mdd.Attr[T]` can also read model references as `mdd.Object` or `[]mdd.Object`.
+`NewSet[T]` requires a registered model type.
 
 `mdd.SetAttr` updates an attribute and returns the same model, so typed model
 setters can be chained. See [Transactions](#transactions) for when setters

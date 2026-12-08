@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 
 	"github.com/goldic/xtpl"
@@ -30,7 +31,16 @@ var TemplateEngine = struct {
 	Query: func(expr string) (Template, error) {
 		return xtpl.ParseTemplate(expr, "{{", "}}", func(value any) io.Reader {
 			if xtpl.IsNil(value) {
-				value = nil
+				return strings.NewReader("null")
+			}
+			switch v := value.(type) {
+			case interface {
+				objectValue
+				ID() uint64
+			}:
+				value = v.ID()
+			case []Object, []EnumItem:
+				value = driver.Cast(v, driver.TypeID, true)
 			}
 			data, _ := json.Marshal(value)
 			return bytes.NewReader(data)
@@ -72,6 +82,17 @@ func parseTemplate(parser TemplateParser, expr string) (Template, error) {
 func (s *schema) warmTemplates() error {
 	textParser := TemplateEngine.Text
 	text := make(map[string]Template)
+	compileText := func(expression string) (Template, error) {
+		if template := text[expression]; template != nil {
+			return template, nil
+		}
+		template, err := parseTemplate(textParser, expression)
+		if err != nil {
+			return nil, err
+		}
+		text[expression] = template
+		return template, nil
+	}
 	query := &templateCache{parser: TemplateEngine.Query}
 	for _, model := range s.config.Models() {
 		table := s.tables[model.Name()]
@@ -96,18 +117,20 @@ func (s *schema) warmTemplates() error {
 			if field.value == "" {
 				continue
 			}
-			template := text[field.value]
-			if template == nil {
-				var err error
-				template, err = parseTemplate(textParser, field.value)
-				if err != nil {
-					return fmt.Errorf("%s.%s: parse template: %w", model.Path(), field.name, err)
-				}
-				text[field.value] = template
+			template, err := compileText(field.value)
+			if err != nil {
+				return fmt.Errorf("%s.%s: parse template: %w", model.Path(), field.name, err)
 			}
 			*field.dst = template
 		}
 		for _, attr := range model.Attrs() {
+			if expression := attr.Unit(); strings.TrimSpace(expression) != "" {
+				template, err := compileText(expression)
+				if err != nil {
+					return fmt.Errorf("%s.unit: parse template: %w", attr.Path(), err)
+				}
+				table.Attrs[attr.Name()].unit = template
+			}
 			for _, field := range []struct{ name, value string }{
 				{"query", attr.Query()},
 				{"lookup", attr.LookupQuery()},

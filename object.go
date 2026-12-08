@@ -30,6 +30,7 @@ type Object interface {
 	Deleted() bool
 	Attr(name string) *Attribute
 	Attrs() []*Attribute
+	// Get reads an attribute, resolving model and enum references to their values.
 	Get(attr string) any
 	Set(attr string, v any)
 	NewAttrSet(name string) *ObjectSet
@@ -365,18 +366,40 @@ func (o *object) presentation(get func(*metaTable) Template) string {
 	if o == nil || o.tab == nil || o.tab.Model == nil {
 		return ""
 	}
-	template := get(o.tab)
-	if template == nil {
+	return o.execTemplate(get(o.tab))
+}
+
+func (o *object) execTemplate(template Template) string {
+	if o == nil || template == nil {
 		return ""
 	}
 	var result strings.Builder
 	check(template.Execute(&result, o.self))
-	return result.String()
+	return strings.TrimSpace(result.String())
 }
 
 func (o *object) Get(attr string) any {
-	value, _, _ := o.getValue(attr)
-	return value
+	if o != nil && o.tab != nil {
+		if field := o.tab.Attrs[attr]; field != nil && field.Type().Set {
+			return o.NewAttrSet(attr)
+		}
+	}
+	value, field, ctx := o.getValue(attr)
+	if value == nil || field == nil {
+		return value
+	}
+	info := field.Type()
+	if !info.IsReference() {
+		return value
+	}
+	target := reflect.TypeFor[Object]()
+	if info.Target.Kind() == meta.KindEnum {
+		target = reflect.TypeFor[EnumItem]()
+	}
+	if info.Collection {
+		target = reflect.SliceOf(target)
+	}
+	return convertAttribute(value, field, ctx, target, attr).Interface()
 }
 
 func (o *object) getValue(attr string) (any, *metaAttribute, *Context) {

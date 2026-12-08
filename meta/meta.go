@@ -113,6 +113,8 @@ type Source interface {
 type Attribute interface {
 	Node
 	Type() TypeInfo
+	// Unit returns the declared unit text or template expression.
+	Unit() string
 	// Domains returns the attribute's effective domains in declaration order.
 	Domains() []Domain
 	// IndexType returns the declared shorthand index type, or an empty value.

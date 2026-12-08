@@ -31,9 +31,10 @@ func (a *Attribute) Writable() bool {
 	return owner.ctx != nil && attr.column != nil && a.meta.Name() != "id" && !fixed
 }
 
-// Value reads a stored attribute with the same representation as Object.Get.
+// Value reads a stored attribute, returning the stored IDs for references.
 func (a *Attribute) Value() any {
-	return a.owner.modelObject().Get(a.meta.Name())
+	value, _, _ := a.owner.getValue(a.meta.Name())
+	return value
 }
 
 // SetValue updates a stored attribute with the same rules as Object.Set.
@@ -44,4 +45,15 @@ func (a *Attribute) SetValue(value any) {
 // ObjectSet creates a query for a set attribute in the owner's context.
 func (a *Attribute) ObjectSet() *ObjectSet {
 	return a.owner.modelObject().NewAttrSet(a.meta.Name())
+}
+
+// Unit evaluates the attribute's unit against its owner. It returns an empty
+// string when no unit is configured.
+func (a *Attribute) Unit() string {
+	if a == nil {
+		return ""
+	}
+	return a.owner.presentation(func(table *metaTable) Template {
+		return table.Attrs[a.meta.Name()].unit
+	})
 }

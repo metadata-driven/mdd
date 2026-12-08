@@ -493,6 +493,9 @@ left-to-right interface).
 Attribute presentation fields are evaluated against the current owning model
 element, so they can follow peer attributes and references. Literal values are
 valid: `unit: 'kg'` describes a fixed unit without another property.
+In Go, `meta.Attribute.Unit()` returns the declared expression. MDD compiles
+the expression when opening the application, and `Attribute.Unit()` renders
+the compiled template against the current owning object.
 
 If `title` is absent or cannot be evaluated without an element, metadata tools
 use the humanized attribute name as its definition label. An absent or empty

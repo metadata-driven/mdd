@@ -83,10 +83,10 @@ func (s *schema) metaTableByType(typ reflect.Type) *metaTable {
 }
 
 func (s *schema) factoryFor(owner meta.Node, typ reflect.Type) (objectFactory, error) {
-	if typ == nil {
-		return objectFactory{}, nil
-	}
 	isEnum := owner.Kind() == meta.KindEnum
+	if typ == nil {
+		return objectFactory{enumItem: isEnum}, nil
+	}
 	factory, ok := s.factories[typ]
 	if !ok || factory.enumItem != isEnum {
 		var err error
@@ -101,11 +101,7 @@ func (s *schema) factoryFor(owner meta.Node, typ reflect.Type) (objectFactory, e
 
 func (s *schema) prepareEnums() error {
 	for _, enum := range s.config.Enums() {
-		typ := enum.ModelType()
-		if typ == nil {
-			continue
-		}
-		factory, err := s.factoryFor(enum, typ)
+		factory, err := s.factoryFor(enum, enum.ModelType())
 		if err != nil {
 			return fmt.Errorf("schema: enum %s: %w", enum.Path(), err)
 		}
@@ -423,6 +419,7 @@ type metaAttribute struct {
 	meta.Attribute
 	table  *metaTable
 	column *driver.Column
+	unit   Template
 }
 
 func (table *metaTable) hasAttr(name string, typ driver.DataType) bool {

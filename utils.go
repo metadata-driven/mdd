@@ -516,7 +516,11 @@ func newObjectFactory(typ reflect.Type, isEnum bool) (objectFactory, error) {
 func (f objectFactory) newObject() *object {
 	obj := new(object)
 	if f.typ == nil {
-		obj.self = obj
+		if f.enumItem {
+			obj.self = (*enumItem)(obj)
+		} else {
+			obj.self = obj
+		}
 		return obj
 	}
 	model := reflect.New(f.typ)
