@@ -144,10 +144,7 @@ func (s *schema) convertQuery(q *xquery.Query) *driver.Query {
 	if len(q.Select) != 0 {
 		panic("mdd: select is not supported in set queries")
 	}
-	result := &driver.Query{Table: tab.Table.Name, Limit: q.Limit}
-	if q.Offset != nil {
-		result.Offset = fmt.Sprint(q.Offset)
-	}
+	result := &driver.Query{Table: tab.Table.Name, Limit: q.Limit, Cursor: q.Cursor}
 	for _, condition := range q.Where {
 		name := condition.Field.String()
 		result.Filters = append(result.Filters, s.queryFilter(tab, result, name, condition.Op, condition.Values))

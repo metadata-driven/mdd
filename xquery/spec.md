@@ -33,13 +33,13 @@ order(
 )
 
 limit(100)
-offset(200)
+cursor(200)
 ```
 
 Single-line form:
 
 ```text
-from(billing.orders) select(icon,ts,status,user.name,amount) where(status=done,canceled) where(amount>1) order(user.type asc,ts desc) limit(100) offset(200)
+from(billing.orders) select(icon,ts,status,user.name,amount) where(status=done,canceled) where(amount>1) order(user.type asc,ts desc) limit(100) cursor(200)
 ```
 
 Directives can appear in any order.
@@ -93,7 +93,7 @@ select(...)
 where(...)
 order(...)
 limit(...)
-offset(...)
+cursor(...)
 ```
 
 Occurrence limits:
@@ -104,7 +104,7 @@ select    any number of times
 where     any number of times
 order     any number of times
 limit     at most once
-offset    at most once
+cursor    at most once
 ```
 
 All `where(...)` conditions are combined with `AND`.
@@ -547,24 +547,16 @@ is an error.
 
 ---
 
-# offset
+# cursor
 
 ```text
-offset(200)
+cursor(200)
 ```
 
-Offsets can be strings or non-negative integers up to `MaxUint64`:
-
-```text
-offset(0)
-
-offset(200)
-
-offset("next-page")
-```
-
-A numeric `Query.Offset` is stored as an `int64` if it fits, or as a `uint64`
-otherwise. The supported range at query execution time depends on the driver.
+The cursor is the ID of the last record delivered in query order. The next
+query starts after that record with the same filters and sort order.
+`Query.Cursor` is a `uint64`; zero starts from the beginning. The supported ID
+range at execution time depends on the driver.
 
 ---
 
@@ -627,7 +619,7 @@ type Query struct {
     Where  []Condition `json:"where,omitempty"`
     Order  []Order     `json:"order,omitempty"`
     Limit  int64       `json:"limit,omitempty"`
-    Offset any         `json:"offset,omitempty"`
+    Cursor uint64         `json:"cursor,omitempty"`
 }
 
 type Field string
@@ -721,12 +713,12 @@ func (q *Query) String() string
 Example:
 
 ```text
-from(billing.orders) select(id, user.name) where(status = "done") order(ts desc) limit(10) offset("next-page")
+from(billing.orders) select(id, user.name) where(status = "done") order(ts desc) limit(10) cursor(200)
 ```
 
 Canonical formatting rules:
 
-- Directives appear in this order: `from`, `select`, `where`, `order`, `limit`, `offset`.
+- Directives appear in this order: `from`, `select`, `where`, `order`, `limit`, `cursor`.
 - All string values are formatted as JSON strings.
 - The default sort direction, `asc`, is omitted.
 - An empty value list is formatted as `[]`.
@@ -767,12 +759,12 @@ Example:
     }
   ],
   "limit": 10,
-  "offset": "next-page"
+  "cursor": 200
 }
 ```
 
 The output always includes `from`. The `omitempty` tag omits `select`, `where`,
-`order`, `limit`, and `offset` when they are empty.
+`order`, `limit`, and `cursor` when they are empty.
 
 ---
 
@@ -890,7 +882,10 @@ directive =
     | where-directive
     | order-directive
     | limit-directive
-    | offset-directive
+    | cursor-directive
+
+cursor-directive =
+    "cursor" "(" digit { digit } ")"
 
 from-directive =
     "from" "(" table-name ")"

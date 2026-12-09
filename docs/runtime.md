@@ -66,34 +66,39 @@ An application owns its connections. Use `app.Execute` to run work in a typed
 context. The application manages the context and its
 [transactions](#transactions). Objects and sets are bound to that context and
 must not be used after it closes. A context and its objects are not intended
-for concurrent use. Sets are mutable. `Where`, `Filter`, `Order`, `Limit`, and
-`Offset` update the receiver and return it for chaining.
+for concurrent use. Sets are mutable. `Where`, `Filter`, `SetOrder`, `SetLimit`,
+and `SetCursor` update the receiver and return it for chaining. `Limit()` returns
+the configured limit. Zero means unlimited.
 `Where(name, op, values...)` adds a
 condition; `Filter(name, values...)` adds an equality condition. Multiple
 conditions are combined with AND. For equality, multiple values are
 alternatives; for inequality, the value must differ from all supplied values.
-Model and enum arguments are converted to IDs. Use `Order("amount-")` for
-descending order and `Order("amount+")` or `Order("amount")` for ascending
+Model and enum arguments are converted to IDs. Use `SetOrder("amount-")` for
+descending order and `SetOrder("amount+")` or `SetOrder("amount")` for ascending
 order. Use a new set for an independent query. `First`, `Find`, `MustFind`, `FindBy`,
 `FindOrAdd`, and `FindOrAddBy` do not change the set's query. `Add` creates a
 record. `All` returns an `iter.Seq[*T]` that captures the query when `All` is
 called and executes it when iteration starts. `AllFiltered(match)` captures
 the query in the same way and calls `match` on each result during iteration.
-The query's order, limit, and offset apply before this check. Consume the
+The query's order, limit, and cursor apply before this check. Consume the
 iterator before closing the context. Use `slices.Collect(set.All())` when a
 slice is needed.
 Drivers use `driver.Query` independently of the [`xquery`](../xquery) package. `Table` identifies
 the table and `Index` optionally selects one of its indexes. `Filters` and
-`Order` specify conditions and per-field ordering; `Limit` and `Offset`
+`Order` specify conditions and per-field ordering; `Limit` and `Cursor`
 control pagination. When no explicit order is supplied, results follow the
 selected index or the primary ID order. Equal sort values are ordered by ID,
-using the direction of the last sort column. `Offset` is an opaque continuation
-value returned by `Fetch` for the last delivered record, not a row count.
+using the direction of the last sort column. `Cursor` is the `uint64` ID of
+the last delivered record. Zero starts at the beginning of the query.
 `Extra` is reserved for driver-specific queries; the current drivers reject it.
 Driver `Fetch` calls `func(id uint64, data []any) error` for each record.
 `Fields` selects the values delivered in `data`, in the listed order. If
 `Fields` is empty, `data` is nil. Each value uses its column's driver type,
 including `driver.File` for a non-empty file read within the transaction.
+The driver's `Fetch` returns an error. `Fetch` on `Set[T]` and `ObjectSet`
+returns the set. To continue a list, take the last delivered record's ID and
+pass it to `SetCursor` on the next request with the same filters and order.
+A full page can be followed by an empty page.
 
 MDD prepares table, column, and index lookup maps after building the storage
 schema.
@@ -140,13 +145,13 @@ and SQLite drivers, with each driver's existing restrictions on filtering and or
 `Set.Query` adds conditions and ordering from an xquery expression. The set's
 model is the default `from`, and `{{...}}` expressions are evaluated against the
 application context. Existing conditions and ordering remain first; specified
-nonzero limits and nonempty offsets replace the previous values. Use `Limit(0)`
-or `Offset("")` to clear them. Queries without `{{...}}` expressions are cached
+nonzero limits and cursors replace the previous values. Use `SetLimit(0)` or
+`SetCursor(0)` to clear them. Queries without `{{...}}` expressions are cached
 per application schema and source. Sets share cached query elements and keep
 their own query state when adding conditions or changing ordering.
 
 Reference fields such as `user.manager.name` in `Set.Query`, `Filter`, `Where`,
-`Order`, `FindBy`, and `FindOrAddBy` are resolved through model metadata. A dot
+`SetOrder`, `FindBy`, and `FindOrAddBy` are resolved through model metadata. A dot
 always separates path components. The schema adds the
 required joins with aliases `user` and `user.manager`, and uses
 `Source: "user.manager", Column: "name"` for the field. Repeated paths share one
@@ -201,23 +206,22 @@ inside an execution context. `attr.Writable()` reports whether the field has
 mutable storage. IDs, set attributes, and fields fixed in a predefined item's
 `data` are read-only.
 
-`attr.Lookup(offset, limit)` returns a page of candidates for a model or enum
-reference. It uses the target model's set or the enum's declared items. A
-configured `lookup` is evaluated against the owner and can filter or order
-those candidates. For enum lookups, queries can use `id`, `name`, `title`,
-`description`, and `icon`. The offset counts matching rows after applying any
-limit or offset in the query.
+`attr.Lookup()` returns an `*mdd.ObjectSet` for a model reference. The set uses
+the target model and evaluates any configured `lookup` against the owning
+object. Callers can iterate or refine the set. `ObjectSet.Limit()` reports the
+active limit, and `SetLimit(n)` replaces it. For an enum reference, use the
+metadata enum's `Items()` method to get all declared values in order.
 
 `object.NewAttrSet(name)` builds an `*mdd.ObjectSet` from the attribute's
 metadata query in the object's transaction context. `mdd.AttrSet[T](object, name)`
 builds a typed set in the same context.
 It evaluates `{{...}}` expressions against the object using its Go methods and
 stored attributes, parses the result with `xquery`, and translates its
-filters, ordering, limit and offset into a driver query. Each call creates an
+filters, ordering, limit and cursor into a driver query. Each call creates an
 independent set. Query fields may follow single model references, for example
 `where(user.type=admin) order(user.manager.name)`. MDD resolves their paths from
 the metadata and adds the required left joins. `Where`, `Filter`, `FindBy` and
-`Order` also accept these paths. Joins must stay within one database, and each
+`SetOrder` also accept these paths. Joins must stay within one database, and each
 referenced field must be stored in its model's primary table. Collections,
 computed query fields and `select` are not supported and cause a panic. The
 chosen driver can impose additional query restrictions.
@@ -638,7 +642,7 @@ has already committed and cannot be rolled back. When `Commit` is called
 explicitly, it panics with that error. Callbacks are not guaranteed to run if
 the process stops after commit.
 
-`Set.Delete()` selects IDs using the current filters, ordering, limit and offset,
+`Set.Delete()` selects IDs using the current filters, ordering, limit and cursor,
 then deletes the selected objects individually. References are not cascaded.
 
 Unique indexes enforce uniqueness of the stored values, including defaults
@@ -709,7 +713,7 @@ fields and enum values. Each application owns its connections, and each
 execution context owns its model objects and transactions.
 
 `Set.FindBy` returns nil when no record matches. `First` and `Last` use the
-query's ordering, limit and offset. `FindOrAdd` returns the first match or
+query's ordering, limit and cursor. `FindOrAdd` returns the first match or
 creates a record and initializes it from equality filters, using the first value
 for each filter. Other operators do not assign values, and IDs are assigned by
 the driver. `FindOrAddBy(name, val)` runs `FindOrAdd` with an additional equality
@@ -778,9 +782,7 @@ only fields explicitly supplied in `data`, including in secondary sources.
 Other fields keep their values on existing records and receive storage defaults
 on insertion. The ordinary model API protects predefined records from deletion.
 
-`Set.Page` returns the driver's continuation offset. MySQL's driver supports
-continuation only when ordering by ID; the runtime rejects other MySQL ordering
-with an offset. File operations use a driver's streaming interface when
+File operations use a driver's streaming interface when
 available and otherwise buffer the value in memory. Binary collections are
 stored as JSON arrays of base64 strings and read as `[][]byte`. Boolean, JSON,
 and file collections are not supported. SQLite and MySQL expose JSON numbers as `json.Number` when
@@ -863,8 +865,8 @@ MySQL and SQLite support SQL predicates on a regular set.
 orders := ctx.Orders().
     Filter("status", OrderStatusPlaced).
     WhereSQL("j0.amount >= ? OR j0.amount < ?", minimum, refundThreshold).
-    Order("ts-").
-    Limit(50)
+    SetOrder("ts-").
+    SetLimit(50)
 ```
 
 Each `WhereSQL` call adds a parenthesized predicate with `AND`. Use physical
@@ -889,7 +891,7 @@ The set's model supplies the primary table and storage source. The first SQL
 column contains IDs from that table, with zero representing an absent object.
 `IDs()` includes zero values, and model iteration yields `nil` for those rows.
 Sets use only the first SQL column to build objects, in SQL result order.
-For a raw SQL set, express filters, ordering, limits, and offsets in the SQL
+For a raw SQL set, express filters, ordering, limits, and cursor predicates in the SQL
 statement. Use `LIMIT 1` to cap the SQL result when calling `First()` or
 `Exists()`. Use `DISTINCT` on IDs when joins can return the same object more
 than once.

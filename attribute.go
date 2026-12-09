@@ -57,3 +57,22 @@ func (a *Attribute) Unit() string {
 		return table.Attrs[a.meta.Name()].unit
 	})
 }
+
+// Lookup returns a query for the model candidates of a reference attribute.
+// The lookup expression is evaluated against the owning object. For other
+// attribute types it returns nil.
+func (a *Attribute) Lookup() *ObjectSet {
+	if a == nil {
+		return nil
+	}
+	info := a.meta.Type()
+	if info.Set || !info.IsReference() || info.Target.Kind() != meta.KindModel {
+		return nil
+	}
+	ctx := a.owner.ctx
+	set := ctx.NewSet(info.Target.(meta.Model).SetName())
+	if expression := a.meta.LookupQuery(); expression != "" {
+		set.query = ctx.schema.parseQuery(expression, set.tab.Table.Name, a.owner.self)
+	}
+	return set
+}

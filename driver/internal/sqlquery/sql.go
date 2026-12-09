@@ -88,9 +88,8 @@ func ReadRows(rows *sql.Rows, p *query.Plan) (*Result, error) {
 	return result, rows.Err()
 }
 
-// Deliver decodes columns and returns the offset of the last delivered row.
-func (r *Result) Deliver(offset uint64, decode func(string, *driver.Column, any) (any, error), fn func(uint64, []any) error) (string, error) {
-	last := offset
+// Deliver decodes columns and invokes fn for each row.
+func (r *Result) Deliver(decode func(string, *driver.Column, any) (any, error), fn func(uint64, []any) error) error {
 	fields := r.plan.Fields
 	for i, id := range r.ids {
 		var data []any
@@ -99,20 +98,19 @@ func (r *Result) Deliver(offset uint64, decode func(string, *driver.Column, any)
 			for j, field := range fields {
 				value, err := decode(r.plan.Sources[field.Source].Table.Name, field.Column, data[j])
 				if err != nil {
-					return "", err
+					return err
 				}
 				data[j] = value
 			}
 		}
-		last = id
 		if err := fn(id, data); err != nil {
 			if driver.IsBreak(err) {
 				break
 			}
-			return "", err
+			return err
 		}
 	}
-	return strconv.FormatUint(last, 10), nil
+	return nil
 }
 
 // AppendSQLFilters adds parenthesized predicates in SQL binding order.

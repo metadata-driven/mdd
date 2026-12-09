@@ -229,16 +229,18 @@ func TestTransaction_Fetch(t *testing.T) {
 
 		//----- query-1
 		res := make([]uint64, 0)
-		q.Offset, err = tx.Fetch(q, func(id uint64, _ []any) error {
+		err = tx.Fetch(q, func(id uint64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
 		require(t, err == nil, "Fetch() error = %v", err)
 		require(t, slices.Equal(res, []uint64{6, 16, 26, 36, 46, 56, 66, 76, 86, 96}), "got %v, want %v", res, []uint64{6, 16, 26, 36, 46, 56, 66, 76, 86, 96})
 
+		q.Cursor = res[len(res)-1]
+
 		//----- query-2
 		res = make([]uint64, 0)
-		q.Offset, err = tx.Fetch(q, func(id uint64, _ []any) error {
+		err = tx.Fetch(q, func(id uint64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
@@ -258,16 +260,18 @@ func TestTransaction_Fetch(t *testing.T) {
 
 		//----- query-1
 		res := make([]uint64, 0)
-		q.Offset, err = tx.Fetch(q, func(id uint64, _ []any) error {
+		err = tx.Fetch(q, func(id uint64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
 		require(t, err == nil, "Fetch() error = %v", err)
 		require(t, slices.Equal(res, []uint64{996, 986, 976, 966, 956, 946, 936, 926, 916, 906}), "got %v, want %v", res, []uint64{996, 986, 976, 966, 956, 946, 936, 926, 916, 906})
 
+		q.Cursor = res[len(res)-1]
+
 		//----- query-2
 		res = make([]uint64, 0)
-		q.Offset, err = tx.Fetch(q, func(id uint64, _ []any) error {
+		err = tx.Fetch(q, func(id uint64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
@@ -291,8 +295,7 @@ func TestTransaction_FetchInterrupt(t *testing.T) {
 	err = conn.exec(func(tx driver.Transaction) {
 		q := &driver.Query{Table: tab}
 		var ids []uint64
-		var fetchErr error
-		q.Offset, fetchErr = tx.Fetch(q, func(id uint64, _ []any) error {
+		fetchErr := tx.Fetch(q, func(id uint64, _ []any) error {
 			ids = append(ids, id)
 			if len(ids) == 2 {
 				return fmt.Errorf("stop: %w", driver.ErrBreak)
@@ -301,10 +304,10 @@ func TestTransaction_FetchInterrupt(t *testing.T) {
 		})
 		require(t, fetchErr == nil, "Fetch() error = %v", fetchErr)
 		require(t, slices.Equal(ids, []uint64{1, 2}), "got ids %v", ids)
-		assertEqual(t, q.Offset, "2")
+		q.Cursor = ids[len(ids)-1]
 
 		ids = nil
-		_, fetchErr = tx.Fetch(q, func(id uint64, _ []any) error {
+		fetchErr = tx.Fetch(q, func(id uint64, _ []any) error {
 			ids = append(ids, id)
 			return nil
 		})
@@ -313,7 +316,7 @@ func TestTransaction_FetchInterrupt(t *testing.T) {
 
 		callbackErr := errors.New("callback error")
 		ids = nil
-		_, fetchErr = tx.Fetch(&driver.Query{Table: tab}, func(id uint64, _ []any) error {
+		fetchErr = tx.Fetch(&driver.Query{Table: tab}, func(id uint64, _ []any) error {
 			ids = append(ids, id)
 			return callbackErr
 		})

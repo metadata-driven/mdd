@@ -43,7 +43,7 @@ func CollectionFilters(t *testing.T, connection, table string) {
 		t.Helper()
 		q := &driver.Query{Table: table, Filters: filters}
 		var got []uint64
-		_, err := tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
+		err := tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
 		if err != nil || !slices.Equal(got, want) {
 			t.Fatalf("got %v, %v; want %v", got, err, want)
 		}
@@ -90,7 +90,7 @@ func CollectionFilters(t *testing.T, connection, table string) {
 		{QueryField: driver.QueryField{Column: "items"}, Op: driver.OpContainsAll},
 		{QueryField: driver.QueryField{Column: "items"}, Op: driver.OpContainsAny},
 	} {
-		_, err := tx.Fetch(&driver.Query{Table: table, Filters: []driver.QueryFilter{filter}}, func(_ uint64, _ []any) error { return nil })
+		err := tx.Fetch(&driver.Query{Table: table, Filters: []driver.QueryFilter{filter}}, func(_ uint64, _ []any) error { return nil })
 		if err == nil {
 			t.Errorf("expected error for %#v", filter)
 		}

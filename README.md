@@ -308,7 +308,7 @@ See [`tests/meta.yaml`](tests/meta.yaml), [`tests/user.go`](tests/user.go), [`te
 Inside the `app.Execute` callback in **`main.go`**, sets provide creation, filtering, ordering and iteration:
 
 ```go
-for user := range ctx.Users().Filter("type", models.UserTypeAdmin).Order("login").All() {
+for user := range ctx.Users().Filter("type", models.UserTypeAdmin).SetOrder("login").All() {
 	fmt.Println(user.Login())
 }
 
@@ -318,12 +318,12 @@ _ = first
 _ = count
 ```
 
-Use `Find()` as an alias for `First()`, or `MustFind()` to panic with `mdd.ErrNotFound` if no match exists. `Limit`, `Offset`, `Fetch`, `Exists` and `Delete` operate on sets as well. `Order("amount-")` selects descending order. `Order("amount+")` and `Order("amount")` select ascending order.
+Use `Find()` as an alias for `First()`, or `MustFind()` to panic with `mdd.ErrNotFound` if no match exists. `Fetch`, `Exists` and `Delete` operate on sets as well. `SetOrder("amount-")` selects descending order. `SetOrder("amount+")` and `SetOrder("amount")` select ascending order. Use `SetLimit(n)` to set the result limit and `Limit()` to read it. Pass the last record's ID to `SetCursor(id)` to resume the same query.
 
 Use `Fetch` with an `mdd.Object` callback when the model is selected by name.
 
 ```go
-ctx.NewSet("users").Order("login").Fetch(func(user mdd.Object) {
+ctx.NewSet("users").SetOrder("login").Fetch(func(user mdd.Object) {
 	fmt.Println(user.UID(), user.Get("login"))
 })
 ```

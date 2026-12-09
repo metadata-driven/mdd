@@ -38,7 +38,7 @@ func TestAttributeQueries(t *testing.T) {
 		assertEqual(t, bob.Icon(), "")
 
 		// Each attribute call must return an independent set.
-		assertIDs(t, alice.Orders().Limit(1).IDs(), placed[:1])
+		assertIDs(t, alice.Orders().SetLimit(1).IDs(), placed[:1])
 		assertIDs(t, alice.Orders().IDs(), wantOrders)
 	})
 	if err != nil {
@@ -63,11 +63,11 @@ func TestSetQuery(t *testing.T) {
 		assertIDs(t, ctx.Orders().Query("where(status={{QueryStatus}}) order(amount desc)").IDs(), []uint64{orderID3, orderID2, orderID1})
 		alice.SetName("draft")
 		assertIDs(t, ctx.Orders().Query("where(status={{QueryStatus}}) order(amount desc)").IDs(), []uint64{draftID})
-		assertIDs(t, ctx.Orders().Order("user").Limit(1).Query("where(status=placed) order(amount desc) limit(3)").IDs(), []uint64{orderID2, orderID1, orderID3})
+		assertIDs(t, ctx.Orders().SetOrder("user").SetLimit(1).Query("where(status=placed) order(amount desc) limit(3)").IDs(), []uint64{orderID2, orderID1, orderID3})
 
 		// Reusing a cached expression must not reuse another set's filters or limit.
 		query := "where(status=placed) order(amount)"
-		assertIDs(t, ctx.Orders().Query(query).Filter("user", alice).Limit(1).IDs(), []uint64{orderID1})
+		assertIDs(t, ctx.Orders().Query(query).Filter("user", alice).SetLimit(1).IDs(), []uint64{orderID1})
 		assertIDs(t, ctx.Orders().Query(query).IDs(), []uint64{orderID1, orderID2, orderID3})
 		assertEqual(t, ctx.Users().Query("where(id > 0)").Count(), int64(3))
 		assertEqual(t, ctx.Orders().Query("where(id > 0)").Count(), int64(4))

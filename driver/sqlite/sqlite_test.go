@@ -117,11 +117,11 @@ func TestDecimalOrder(t *testing.T) {
 	q := &driver.Query{Table: "users", Order: []driver.QueryOrder{{QueryField: driver.QueryField{Column: "balance"}}}, Limit: 2}
 	var all []uint64
 	for range 3 {
-		offset, e := x.Fetch(q, func(n uint64, _ []any) error { all = append(all, n); return nil })
+		e := x.Fetch(q, func(n uint64, _ []any) error { all = append(all, n); return nil })
 		if e != nil {
 			t.Fatal(e)
 		}
-		q.Offset = offset
+		q.Cursor = all[len(all)-1]
 	}
 	if !slices.Equal(all, []uint64{2, 4, 3, 5, 1}) {
 		t.Fatalf("ordered IDs = %v", all)
@@ -139,31 +139,31 @@ func TestFetchAndInterrupt(t *testing.T) {
 	x = trans(t, c)
 	q := &driver.Query{Table: "users", Index: "by_age", Limit: 3}
 	var got []uint64
-	offset, e := x.Fetch(q, func(n uint64, _ []any) error {
+	e := x.Fetch(q, func(n uint64, _ []any) error {
 		got = append(got, n)
 		if len(got) == 2 {
 			return fmt.Errorf("stop: %w", driver.ErrBreak)
 		}
 		return nil
 	})
-	if e != nil || offset != "6" || !slices.Equal(got, []uint64{3, 6}) {
-		t.Fatalf("interrupted %v %s %v", got, offset, e)
+	if e != nil || !slices.Equal(got, []uint64{3, 6}) {
+		t.Fatalf("interrupted %v %v", got, e)
 	}
-	q.Offset = offset
+	q.Cursor = got[len(got)-1]
 	got = nil
-	_, e = x.Fetch(q, func(n uint64, _ []any) error { got = append(got, n); return nil })
+	e = x.Fetch(q, func(n uint64, _ []any) error { got = append(got, n); return nil })
 	if e != nil || !slices.Equal(got, []uint64{9, 12, 15}) {
 		t.Fatalf("resumed %v %v", got, e)
 	}
 	failure := errors.New("callback")
-	_, e = x.Fetch(&driver.Query{Table: "users"}, func(_ uint64, _ []any) error { return failure })
+	e = x.Fetch(&driver.Query{Table: "users"}, func(_ uint64, _ []any) error { return failure })
 	if !errors.Is(e, failure) {
 		t.Fatalf("callback error = %v", e)
 	}
 	q = &driver.Query{Table: "users", Order: []driver.QueryOrder{{QueryField: driver.QueryField{Column: "id"}, Desc: true}}, Limit: 3}
 	q.Filters = append(q.Filters, driver.QueryFilter{QueryField: driver.QueryField{Column: "age"}, Op: driver.OpEqual, Values: []any{1}})
 	got = nil
-	_, e = x.Fetch(q, func(n uint64, _ []any) error { got = append(got, n); return nil })
+	e = x.Fetch(q, func(n uint64, _ []any) error { got = append(got, n); return nil })
 	if e != nil || !slices.Equal(got, []uint64{19, 16, 13}) {
 		t.Fatalf("filtered %v %v", got, e)
 	}
@@ -293,11 +293,11 @@ func TestBinaryOrderPagination(t *testing.T) {
 	q := &driver.Query{Table: "users", Order: []driver.QueryOrder{{QueryField: driver.QueryField{Column: "ava"}}}, Limit: 1}
 	var got []uint64
 	for range 3 {
-		offset, err := x.Fetch(q, func(n uint64, _ []any) error { got = append(got, n); return nil })
+		err := x.Fetch(q, func(n uint64, _ []any) error { got = append(got, n); return nil })
 		if err != nil {
 			t.Fatal(err)
 		}
-		q.Offset = offset
+		q.Cursor = got[len(got)-1]
 	}
 	if !slices.Equal(got, []uint64{2, 3, 1}) {
 		t.Fatalf("binary order = %v", got)

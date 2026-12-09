@@ -20,7 +20,7 @@ func TestParseExample(t *testing.T) {
 		where(amount > 1)
 		order(user.type asc, ts desc,)
 		limit(100)
-		offset(200)
+		cursor(200)
 	`
 	q, err := Parse(src)
 	require(t, err == nil, "Parse returned an error: ", err)
@@ -36,7 +36,7 @@ func TestParseExample(t *testing.T) {
 	assertEqual(t, q.Order[0].Desc, false)
 	assertEqual(t, q.Order[1].Desc, true)
 	assertEqual(t, q.Limit, int64(100))
-	assertEqual(t, q.Offset, int64(200))
+	assertEqual(t, q.Cursor, uint64(200))
 }
 
 func TestCommentsInsideDirectivesAndStrings(t *testing.T) {
@@ -99,18 +99,17 @@ func TestNumericLiteralPrecision(t *testing.T) {
 	}
 }
 
-func TestUnsignedOffset(t *testing.T) {
-	const src = `from(users) offset(18446744073709551615)`
+func TestUnsignedCursor(t *testing.T) {
+	const src = `from(users) cursor(18446744073709551615)`
 	q, err := Parse(src)
 	require(t, err == nil, "Parse returned an error: ", err)
-	assertEqual(t, q.Offset, uint64(math.MaxUint64))
+	assertEqual(t, q.Cursor, uint64(math.MaxUint64))
 	assertEqual(t, q.String(), src)
 }
 
-func TestOffsetString(t *testing.T) {
-	q, err := Parse(`offset("next-page") from(users)`)
-	require(t, err == nil, "Parse returned an error: ", err)
-	assertEqual(t, q.Offset, "next-page")
+func TestCursorRejectsStrings(t *testing.T) {
+	_, err := Parse(`cursor("next-page") from(users)`)
+	require(t, err != nil && strings.Contains(err.Error(), "cursor must be a non-negative integer"), "Parse error: ", err)
 }
 
 func TestFromArgument(t *testing.T) {
@@ -150,10 +149,10 @@ func TestEscapedStringAndFlattenedNestedArray(t *testing.T) {
 }
 
 func TestQueryJSON(t *testing.T) {
-	q, err := Parse(`from(billing.orders) select(id, user.name) where(status = done) order(ts desc) limit(10) offset("next")`)
+	q, err := Parse(`from(billing.orders) select(id, user.name) where(status = done) order(ts desc) limit(10) cursor(42)`)
 	require(t, err == nil, "Parse returned an error: ", err)
 
-	assertEqual(t, toJSON(q), `{"from":"billing.orders","select":["id","user.name"],"where":[{"field":"status","op":"=","values":["done"]}],"order":[{"field":"ts","desc":true}],"limit":10,"offset":"next"}`)
+	assertEqual(t, toJSON(q), `{"from":"billing.orders","select":["id","user.name"],"where":[{"field":"status","op":"=","values":["done"]}],"order":[{"field":"ts","desc":true}],"limit":10,"cursor":42}`)
 }
 
 func TestQueryJSONDoesNotExposeEmptyState(t *testing.T) {
@@ -171,11 +170,11 @@ func TestQueryStringRoundTrip(t *testing.T) {
 		where(parent != null)
 		order(user.name, ts desc)
 		limit(10)
-		offset("next-page")
+		cursor(42)
 	`
 	q, err := Parse(src)
 	require(t, err == nil, "Parse returned an error: ", err)
-	assertEqual(t, q.String(), `from(billing.orders) select(id, user.name) where(status = "done", "canceled") where(amount >= 12.5) where(parent != null) order(user.name, ts desc) limit(10) offset("next-page")`)
+	assertEqual(t, q.String(), `from(billing.orders) select(id, user.name) where(status = "done", "canceled") where(amount >= 12.5) where(parent != null) order(user.name, ts desc) limit(10) cursor(42)`)
 
 	q2, err := Parse(q.String())
 	require(t, err == nil, "Round-trip parse returned an error: ", err)
@@ -202,9 +201,9 @@ func TestErrors(t *testing.T) {
 		{"zero limit", `from(a) limit(0)`, "positive integer"},
 		{"fractional limit", `from(a) limit(1.5)`, "positive integer"},
 		{"limit overflow", `from(a) limit(9223372036854775808)`, "positive integer"},
-		{"offset overflow", `from(a) offset(18446744073709551616)`, "non-negative integer or string"},
-		{"negative offset", `from(a) offset(-1)`, "non-negative integer or string"},
-		{"fractional offset", `from(a) offset(1.5)`, "non-negative integer or string"},
+		{"cursor overflow", `from(a) cursor(18446744073709551616)`, "non-negative integer"},
+		{"negative cursor", `from(a) cursor(-1)`, "non-negative integer"},
+		{"fractional cursor", `from(a) cursor(1.5)`, "non-negative integer"},
 		{"malformed exponent", `from(a) where(n = 1e+)`, "invalid number"},
 		{"malformed decimal", `from(a) where(n = 1.2.3)`, "invalid number"},
 		{"unknown directive", `from(a) group(id)`, "unknown directive"},

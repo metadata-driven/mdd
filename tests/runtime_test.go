@@ -19,7 +19,7 @@ func TestNilModelChains(t *testing.T) {
 	assertEqual(t, user.Manager().ID(), uint64(0))
 	assertEqual(t, user.Manager().Context(), (*Context)(nil))
 	assertEqual(t, user.Orders().Filter("user", user).First(), (*Order)(nil))
-	assertEqual(t, ctx.Users().Order("login").Count(), int64(0))
+	assertEqual(t, ctx.Users().SetOrder("login").Count(), int64(0))
 	assertEqual(t, ctx.Users().Exists(), false)
 	assertEqual(t, ctx.App(), (*App)(nil))
 	assertEqual(t, user.SetLogin("alice"), (*User)(nil))

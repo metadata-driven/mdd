@@ -203,7 +203,7 @@ func (s *ObjectSet) Fetch(fn func(Object)) *ObjectSet {
 }
 
 // Query adds conditions and ordering from an xquery expression.
-// Nonzero limits and nonempty offsets replace the current values.
+// Nonzero limits and cursors replace the current values.
 func (s *ObjectSet) Query(expr string) *ObjectSet {
 	if s == nil {
 		return nil
@@ -215,8 +215,8 @@ func (s *ObjectSet) Query(expr string) *ObjectSet {
 	if q.Limit != 0 {
 		s.query.Limit = q.Limit
 	}
-	if q.Offset != "" {
-		s.query.Offset = q.Offset
+	if q.Cursor != 0 {
+		s.query.Cursor = q.Cursor
 	}
 	return s
 }
@@ -246,9 +246,9 @@ func (s *ObjectSet) WhereContainsAny(name string, values ...any) *ObjectSet {
 	return s.Where(name, OpContainsAny, values...)
 }
 
-// Order sets the sort columns. A trailing "-" selects descending order.
+// SetOrder sets the sort columns. A trailing "-" selects descending order.
 // A trailing "+" or an unmarked column selects ascending order.
-func (s *ObjectSet) Order(names ...string) *ObjectSet {
+func (s *ObjectSet) SetOrder(names ...string) *ObjectSet {
 	if s == nil {
 		return nil
 	}
@@ -268,8 +268,8 @@ func (s *ObjectSet) Order(names ...string) *ObjectSet {
 	return s
 }
 
-// Limit sets the maximum number of results of a structured query. Zero removes the limit.
-func (s *ObjectSet) Limit(n int64) *ObjectSet {
+// SetLimit sets the maximum number of results of a structured query. Zero removes the limit.
+func (s *ObjectSet) SetLimit(n int64) *ObjectSet {
 	if s == nil {
 		return nil
 	}
@@ -280,12 +280,20 @@ func (s *ObjectSet) Limit(n int64) *ObjectSet {
 	return s
 }
 
-// Offset sets the continuation offset returned by the storage driver.
-func (s *ObjectSet) Offset(offset string) *ObjectSet {
+// Limit returns the configured result limit. Zero means unlimited.
+func (s *ObjectSet) Limit() int64 {
+	if s == nil {
+		return 0
+	}
+	return s.query.Limit
+}
+
+// SetCursor resumes the query after id in query order. Zero starts at the beginning.
+func (s *ObjectSet) SetCursor(id uint64) *ObjectSet {
 	if s == nil {
 		return nil
 	}
-	s.query.Offset = offset
+	s.query.Cursor = id
 	return s
 }
 

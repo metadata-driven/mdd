@@ -9,8 +9,10 @@ type Query struct {
 	Filters []QueryFilter `json:"filters,omitempty"`
 	Order   []QueryOrder  `json:"order,omitempty"`
 	Limit   int64         `json:"limit,omitempty"`
-	Offset  string        `json:"offset,omitempty"`
 	Extra   any           `json:"extra,omitempty"`
+
+	// Cursor is the ID to resume after in query order. Zero starts at the beginning.
+	Cursor uint64 `json:"cursor,omitempty"`
 
 	// SQLFilters adds native SQL predicates to a structured Fetch query.
 	SQLFilters []SQLExpression `json:"sql_filters,omitempty"`

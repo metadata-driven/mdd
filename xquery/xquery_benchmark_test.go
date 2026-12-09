@@ -22,7 +22,7 @@ func BenchmarkParse(b *testing.B) {
 			ts desc,
 		)
 		limit(100)
-		offset(200)
+		cursor(200)
 	`
 
 	b.ReportAllocs()

@@ -14,7 +14,7 @@ type Query struct {
 	Where  []Condition `json:"where,omitempty"`
 	Order  []Order     `json:"order,omitempty"`
 	Limit  int64       `json:"limit,omitempty"`
-	Offset any         `json:"offset,omitempty"`
+	Cursor uint64      `json:"cursor,omitempty"`
 }
 
 type Field string
@@ -106,8 +106,8 @@ func (q *Query) String() string {
 	if q.Limit > 0 {
 		directives = append(directives, fmt.Sprintf("limit(%d)", q.Limit))
 	}
-	if q.Offset != nil {
-		directives = append(directives, "offset("+valueString(q.Offset)+")")
+	if q.Cursor != 0 {
+		directives = append(directives, fmt.Sprintf("cursor(%d)", q.Cursor))
 	}
 	return strings.Join(directives, " ")
 }

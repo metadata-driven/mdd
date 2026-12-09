@@ -236,8 +236,7 @@ func (ctx *Context) txFetch(
 		}))
 		return
 	}
-	_, err := tx.Fetch(query, fetcher)
-	check(err)
+	check(tx.Fetch(query, fetcher))
 }
 
 func parseSQLID(value any) (uint64, error) {

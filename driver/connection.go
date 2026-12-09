@@ -49,11 +49,11 @@ type Transaction interface {
 	// nil for its fields. With no fields, data is nil.
 	// Non-empty file values must be read within this transaction.
 	// The callback may use the transaction.
-	// Fetch stops successfully on ErrBreak and returns the offset of the last delivered record.
+	// Fetch stops successfully on ErrBreak.
 	// Other callback errors are returned to the caller.
 	// Drivers that cannot apply Query.SQLFilters return ErrSQLUnsupported.
 	// Treat the query and its values as read-only for the duration of the call.
-	Fetch(*Query, func(id uint64, data []any) error) (nextOffset string, err error)
+	Fetch(*Query, func(id uint64, data []any) error) error
 }
 
 // SQLTransaction supports native SQL statements.

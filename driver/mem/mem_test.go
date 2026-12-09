@@ -208,17 +208,17 @@ func TestFetch(t *testing.T) {
 			q.Filters = append(q.Filters, driver.QueryFilter{QueryField: driver.QueryField{Column: "age"}, Op: driver.OpEqual, Values: []any{16}})
 			for _, want := range [][]uint64{tc.first, tc.second} {
 				var got []uint64
-				var err error
-				q.Offset, err = tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
+				err := tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
 				if err != nil || !slices.Equal(got, want) {
 					t.Fatalf("Fetch = %v, %v; want %v", got, err, want)
 				}
+				q.Cursor = got[len(got)-1]
 			}
 		})
 	}
 	q := &driver.Query{Table: "users", Index: "by_age", Limit: 3}
 	var got []uint64
-	_, err := tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
+	err := tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
 	if err != nil || !slices.Equal(got, []uint64{10, 20, 30}) {
 		t.Fatalf("indexed Fetch = %v, %v", got, err)
 	}
@@ -234,25 +234,25 @@ func TestFetchInterrupt(t *testing.T) {
 	tx = transaction(t, conn)
 	q := &driver.Query{Table: "users"}
 	var got []uint64
-	var err error
-	q.Offset, err = tx.Fetch(q, func(id uint64, _ []any) error {
+	err := tx.Fetch(q, func(id uint64, _ []any) error {
 		got = append(got, id)
 		if len(got) == 2 {
 			return fmt.Errorf("stop: %w", driver.ErrBreak)
 		}
 		return nil
 	})
-	if err != nil || q.Offset != "2" || !slices.Equal(got, []uint64{1, 2}) {
-		t.Fatalf("interrupted Fetch = %v, %v, %v", got, q.Offset, err)
+	if err != nil || !slices.Equal(got, []uint64{1, 2}) {
+		t.Fatalf("interrupted Fetch = %v, %v", got, err)
 	}
+	q.Cursor = got[len(got)-1]
 	got = nil
-	_, err = tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
+	err = tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
 	if err != nil || !slices.Equal(got, []uint64{3, 4}) {
 		t.Fatalf("resumed Fetch = %v, %v", got, err)
 	}
 	callbackErr := errors.New("callback error")
 	got = nil
-	_, err = tx.Fetch(&driver.Query{Table: "users"}, func(id uint64, _ []any) error { got = append(got, id); return callbackErr })
+	err = tx.Fetch(&driver.Query{Table: "users"}, func(id uint64, _ []any) error { got = append(got, id); return callbackErr })
 	if !errors.Is(err, callbackErr) || !slices.Equal(got, []uint64{1}) {
 		t.Fatalf("failed Fetch = %v, %v", got, err)
 	}

@@ -509,17 +509,17 @@ func (t *transaction) Delete(table string, id uint64) error {
 	}
 	return nil
 }
-func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (string, error) {
+func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error {
 	if err := t.check(); err != nil {
-		return "", err
+		return err
 	}
 	if q != nil {
 		if len(q.SQLFilters) != 0 {
-			return "", driver.ErrSQLUnsupported
+			return driver.ErrSQLUnsupported
 		}
 		plan, err := query.Resolve(t.conn.schema, q)
 		if err != nil {
-			return "", fmt.Errorf("file: %w", err)
+			return fmt.Errorf("file: %w", err)
 		}
 		index := plan.Index
 		columns := make([]driver.QueryField, 0, len(q.Order)+len(q.Filters))
@@ -537,10 +537,10 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 		for _, field := range columns {
 			col, err := plan.Column(field)
 			if err != nil {
-				return "", fmt.Errorf("file: %w", err)
+				return fmt.Errorf("file: %w", err)
 			}
 			if col.Type == driver.TypeFile {
-				return "", fmt.Errorf("file: file field %q in source %q cannot be queried", field.Column, field.Source)
+				return fmt.Errorf("file: file field %q in source %q cannot be queried", field.Column, field.Source)
 			}
 		}
 		// File contents live outside the in-memory rows. Select each file's

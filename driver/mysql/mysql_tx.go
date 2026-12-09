@@ -362,16 +362,16 @@ func (t *transaction) Delete(entity string, id uint64) (err error) {
 	return
 }
 
-func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) error) (nextOffset string, err error) {
+func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) error) error {
 	if query == nil || fn == nil {
-		return "", fmt.Errorf("mysql: query and callback are required")
+		return fmt.Errorf("mysql: query and callback are required")
 	}
 	if query.Extra != nil {
-		return "", fmt.Errorf("mysql: extended queries are not supported")
+		return fmt.Errorf("mysql: extended queries are not supported")
 	}
 	plan, err := queryplan.Resolve(t.conn.scheme, query)
 	if err != nil {
-		return "", fmt.Errorf("mysql: %w", err)
+		return fmt.Errorf("mysql: %w", err)
 	}
 	idx := plan.Index
 	from := sqlquery.From(plan, escName)
@@ -383,7 +383,7 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) 
 	for _, f := range query.Filters {
 		col, err := plan.Column(f.QueryField)
 		if err != nil {
-			return "", fmt.Errorf("mysql: %w", err)
+			return fmt.Errorf("mysql: %w", err)
 		}
 		op := f.Op
 		if op == "" {
@@ -391,10 +391,10 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) 
 		}
 		if op == driver.OpContainsAll || op == driver.OpContainsAny {
 			if col.Type != driver.TypeJSON {
-				return "", fmt.Errorf("mysql: %s requires a JSON collection", op)
+				return fmt.Errorf("mysql: %s requires a JSON collection", op)
 			}
 			if len(f.Values) == 0 {
-				return "", fmt.Errorf("mysql: operator %s requires at least one value", op)
+				return fmt.Errorf("mysql: operator %s requires at least one value", op)
 			}
 			groups := [][]any{f.Values}
 			if op == driver.OpContainsAny {
@@ -408,7 +408,7 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) 
 			for _, group := range groups {
 				candidates, err := json.Marshal(group)
 				if err != nil {
-					return "", fmt.Errorf("mysql: invalid JSON candidates: %w", err)
+					return fmt.Errorf("mysql: invalid JSON candidates: %w", err)
 				}
 				clauses = append(clauses, check)
 				args = append(args, string(candidates))
@@ -419,7 +419,7 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) 
 		switch op {
 		case driver.OpEqual, driver.OpNotEqual, driver.OpGT, driver.OpGTE, driver.OpLT, driver.OpLTE, driver.OpMatch:
 		default:
-			return "", fmt.Errorf("mysql: invalid operator %q", op)
+			return fmt.Errorf("mysql: invalid operator %q", op)
 		}
 		if len(f.Values) == 0 {
 			if op == driver.OpEqual {
@@ -429,17 +429,17 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) 
 			if op == driver.OpNotEqual {
 				continue
 			}
-			return "", fmt.Errorf("mysql: filter requires a value")
+			return fmt.Errorf("mysql: filter requires a value")
 		}
 		if len(f.Values) != 1 && op != driver.OpEqual && op != driver.OpNotEqual {
-			return "", fmt.Errorf("mysql: operator %q requires exactly one value", op)
+			return fmt.Errorf("mysql: operator %q requires exactly one value", op)
 		}
 		var clauses []string
 		for _, value := range f.Values {
 			if col.Type == driver.TypeFile {
 				value, err = driver.FileBytes(value)
 				if err != nil {
-					return "", err
+					return err
 				}
 			}
 			if value == nil {
@@ -472,42 +472,41 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) 
 	for i, item := range order {
 		col, err := plan.Column(item.QueryField)
 		if err != nil {
-			return "", fmt.Errorf("mysql: %w", err)
+			return fmt.Errorf("mysql: %w", err)
 		}
 		orderSQL[i] = sqlquery.Column(col, escName)
 	}
-	offsetID := uint64(0)
-	if query.Offset != "" {
-		offsetID, err = strconv.ParseUint(query.Offset, 10, 64)
-		if err != nil {
-			return "", fmt.Errorf("mysql: invalid offset: %w", err)
-		}
-	}
 	where, args, err = sqlquery.AppendSQLFilters(where, args, query.SQLFilters)
 	if err != nil {
-		return "", fmt.Errorf("mysql: %w", err)
+		return fmt.Errorf("mysql: %w", err)
 	}
-	if offsetID > 0 {
+	if query.Cursor != 0 {
 		var alternatives []string
 		for i, item := range order {
 			var parts []string
 			for j := range i {
 				name := orderSQL[j]
 				parts = append(parts, name+"<=>(SELECT "+name+" FROM "+from+" WHERE "+idSQL+"=?)")
-				args = append(args, offsetID)
+				args = append(args, query.Cursor)
 			}
 			op := ">"
 			if item.Desc {
 				op = "<"
 			}
 			name := orderSQL[i]
+			if name == idSQL {
+				parts = append(parts, name+op+"?")
+				args = append(args, query.Cursor)
+				alternatives = append(alternatives, "("+strings.Join(parts, " AND ")+")")
+				continue
+			}
 			cursor := "(SELECT " + name + " FROM " + from + " WHERE " + idSQL + "=?)"
 			nullCondition := name + " IS NOT NULL AND " + cursor + " IS NULL"
 			if item.Desc {
 				nullCondition = name + " IS NULL AND " + cursor + " IS NOT NULL"
 			}
 			parts = append(parts, "("+name+op+cursor+" OR ("+nullCondition+"))")
-			args = append(args, offsetID, offsetID)
+			args = append(args, query.Cursor, query.Cursor)
 			alternatives = append(alternatives, "("+strings.Join(parts, " AND ")+")")
 		}
 		where = append(where, "("+strings.Join(alternatives, " OR ")+")")
@@ -536,13 +535,13 @@ func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) 
 
 	rows, err := t.dbTx.QueryContext(t.ctx, t.traceSQL(b.String()), args...)
 	if err != nil {
-		return "", err
+		return err
 	}
 	result, err := sqlquery.ReadRows(rows, plan)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return result.Deliver(offsetID, t.readColumn, fn)
+	return result.Deliver(t.readColumn, fn)
 }
 
 // ExecSQL executes a native statement in the current transaction.

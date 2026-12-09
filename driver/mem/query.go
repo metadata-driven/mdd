@@ -9,7 +9,6 @@ import (
 	"math/big"
 	"reflect"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -230,23 +229,23 @@ func (t *transaction) Increment(table string, id uint64, values driver.DataObjec
 	return nil
 }
 
-func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (string, error) {
+func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error {
 	if q == nil || fn == nil {
-		return "", fmt.Errorf("mem: query and callback are required")
+		return fmt.Errorf("mem: query and callback are required")
 	}
 	if len(q.SQLFilters) != 0 {
-		return "", driver.ErrSQLUnsupported
+		return driver.ErrSQLUnsupported
 	}
 	if q.Extra != nil {
-		return "", fmt.Errorf("mem: extended queries are not supported")
+		return fmt.Errorf("mem: extended queries are not supported")
 	}
 	plan, err := query.Resolve(t.conn.schema, q)
 	if err != nil {
-		return "", fmt.Errorf("mem: %w", err)
+		return fmt.Errorf("mem: %w", err)
 	}
 	index := plan.Index
 	if err := t.check(); err != nil {
-		return "", err
+		return err
 	}
 	order := q.Order
 	if len(order) == 0 && index != nil {
@@ -271,10 +270,10 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 	for i, item := range order {
 		col, e := resolveColumn(item.QueryField)
 		if e != nil {
-			return "", e
+			return e
 		}
 		if col.Type == driver.TypeJSON {
-			return "", errorsUnsupportedType(col.Type)
+			return errorsUnsupportedType(col.Type)
 		}
 		orderColumns[i] = col
 	}
@@ -291,32 +290,32 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 		}
 		col, e := resolveColumn(f.QueryField)
 		if e != nil {
-			return "", e
+			return e
 		}
 		filters[i] = resolvedFilter{column: col, op: op, values: f.Values}
 		typ := col.Type
 		if op == driver.OpContainsAll || op == driver.OpContainsAny {
 			if typ != driver.TypeJSON {
-				return "", fmt.Errorf("mem: %s requires a JSON collection", op)
+				return fmt.Errorf("mem: %s requires a JSON collection", op)
 			}
 			if len(f.Values) == 0 {
-				return "", fmt.Errorf("mem: operator %s requires at least one value", op)
+				return fmt.Errorf("mem: operator %s requires at least one value", op)
 			}
 			continue
 		}
 		if typ == driver.TypeJSON {
-			return "", errorsUnsupportedType(typ)
+			return errorsUnsupportedType(typ)
 		}
 		switch op {
 		case driver.OpEqual, driver.OpNotEqual, driver.OpGT, driver.OpGTE, driver.OpLT, driver.OpLTE, driver.OpMatch:
 		default:
-			return "", fmt.Errorf("mem: unsupported operator %q", f.Op)
+			return fmt.Errorf("mem: unsupported operator %q", f.Op)
 		}
 		if len(f.Values) == 0 && op != driver.OpEqual && op != driver.OpNotEqual {
-			return "", fmt.Errorf("mem: empty filter values")
+			return fmt.Errorf("mem: empty filter values")
 		}
 		if len(f.Values) > 1 && op != driver.OpEqual && op != driver.OpNotEqual {
-			return "", fmt.Errorf("mem: multiple values require equality or inequality")
+			return fmt.Errorf("mem: multiple values require equality or inequality")
 		}
 	}
 	for i := range filters {
@@ -326,7 +325,7 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 			for j, value := range q.Filters[i].Values {
 				data, err := driver.FileBytes(value)
 				if err != nil {
-					return "", err
+					return err
 				}
 				filters[i].values[j] = data
 			}
@@ -374,10 +373,48 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 		}
 		return row[col.Name], nil
 	}
-	ids := make([]uint64, 0, len(rows))
+	compareRows := func(leftID, rightID uint64) (int, error) {
+		for i, column := range orderColumns {
+			left, err := value(leftID, column)
+			if err != nil {
+				return 0, err
+			}
+			right, err := value(rightID, column)
+			if err != nil {
+				return 0, err
+			}
+			comparison, err := compare(left, right, column.Type)
+			if err != nil {
+				return 0, err
+			}
+			if comparison != 0 {
+				if order[i].Desc {
+					comparison = -comparison
+				}
+				return comparison, nil
+			}
+		}
+		if len(order) > 0 && order[len(order)-1].Desc {
+			return cmp.Compare(rightID, leftID), nil
+		}
+		return cmp.Compare(leftID, rightID), nil
+	}
+	if q.Cursor != 0 && rows[q.Cursor] == nil {
+		return fmt.Errorf("mem: cursor record %d does not exist", q.Cursor)
+	}
+	var ids []uint64
 	for id := range rows {
 		if err = t.check(); err != nil {
-			return "", err
+			return err
+		}
+		if q.Cursor != 0 {
+			position, err := compareRows(id, q.Cursor)
+			if err != nil {
+				return err
+			}
+			if position <= 0 {
+				continue
+			}
 		}
 		matched := true
 		for _, f := range filters {
@@ -391,12 +428,12 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 			typ, op := f.column.Type, f.op
 			v, err := value(id, f.column)
 			if err != nil {
-				return "", err
+				return err
 			}
 			if op == driver.OpContainsAll || op == driver.OpContainsAny {
 				ok, err := collectionMatches(v, f.values, op == driver.OpContainsAll)
 				if err != nil {
-					return "", err
+					return err
 				}
 				if !ok {
 					matched = false
@@ -426,7 +463,7 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 				}
 				cmp, e := compare(v, target, typ)
 				if e != nil {
-					return "", e
+					return e
 				}
 				switch op {
 				case "", driver.OpEqual:
@@ -454,63 +491,20 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 	}
 	var sortErr error
 	sort.Slice(ids, func(i, j int) bool {
-		for index, column := range orderColumns {
-			left, e := value(ids[i], column)
-			if e != nil {
-				sortErr = e
-				return ids[i] < ids[j]
-			}
-			right, e := value(ids[j], column)
-			if e != nil {
-				sortErr = e
-				return ids[i] < ids[j]
-			}
-			cmp, e := compare(left, right, column.Type)
-			if e != nil {
-				sortErr = e
-				return ids[i] < ids[j]
-			}
-			if cmp != 0 {
-				if order[index].Desc {
-					return cmp > 0
-				}
-				return cmp < 0
-			}
+		comparison, err := compareRows(ids[i], ids[j])
+		if err != nil {
+			sortErr = err
+			return ids[i] < ids[j]
 		}
-		if len(order) > 0 && order[len(order)-1].Desc {
-			return ids[i] > ids[j]
-		}
-		return ids[i] < ids[j]
+		return comparison < 0
 	})
 	if sortErr != nil {
-		return "", sortErr
+		return sortErr
 	}
-	offset := uint64(0)
-	if q.Offset != "" {
-		offset, err = strconv.ParseUint(q.Offset, 10, 64)
-		if err != nil {
-			return "", fmt.Errorf("mem: invalid offset: %w", err)
-		}
-	}
-	start := 0
-	if offset != 0 {
-		found := false
-		for i, id := range ids {
-			if id == offset {
-				start = i + 1
-				found = true
-				break
-			}
-		}
-		if !found {
-			return "", fmt.Errorf("mem: offset %d is not in the result", offset)
-		}
-	}
-	last := offset
 	var count int64
-	for _, id := range ids[start:] {
+	for _, id := range ids {
 		if err = t.check(); err != nil {
-			return "", err
+			return err
 		}
 		var data []any
 		if len(plan.Fields) > 0 {
@@ -518,27 +512,26 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) (stri
 			for i, field := range plan.Fields {
 				v, err := value(id, field)
 				if err != nil {
-					return "", err
+					return err
 				}
 				if v != nil {
 					data[i], err = readColumn(plan.Sources[field.Source].Table.Name, field.Column, clone(v))
 					if err != nil {
-						return "", err
+						return err
 					}
 				}
 			}
 		}
-		last = id
 		if err = fn(id, data); err != nil {
 			if driver.IsBreak(err) {
-				return strconv.FormatUint(last, 10), nil
+				return nil
 			}
-			return "", err
+			return err
 		}
 		count++
 		if q.Limit > 0 && count >= q.Limit {
 			break
 		}
 	}
-	return strconv.FormatUint(last, 10), nil
+	return nil
 }

@@ -235,6 +235,7 @@ type parser struct {
 	pos         int
 	query       Query
 	defaultFrom string
+	cursorSeen  bool
 }
 
 func (p *parser) reserveQuerySlices() {
@@ -310,8 +311,8 @@ func (p *parser) parse() (*Query, error) {
 			err = p.parseOrder()
 		case "limit":
 			err = p.parseLimit()
-		case "offset":
-			err = p.parseOffset()
+		case "cursor":
+			err = p.parseCursor()
 		default:
 			return nil, p.errorf(name, "unknown directive %q", name.text)
 		}
@@ -561,29 +562,19 @@ func (p *parser) parseLimit() error {
 	return nil
 }
 
-func (p *parser) parseOffset() error {
-	if p.query.Offset != nil {
-		return p.errorf(p.peek(), "offset may appear only once")
+func (p *parser) parseCursor() error {
+	if p.cursorSeen {
+		return p.errorf(p.peek(), "cursor may appear only once")
 	}
 	t := p.peek()
-	if t.kind == tString {
-		p.pos++
-		p.query.Offset = t.text
-		return nil
-	}
-	if t.kind != tNumber {
-		return p.errorf(t, "offset must be a non-negative integer or string")
+	n, err := strconv.ParseUint(t.text, 10, 64)
+	if t.kind != tNumber || err != nil {
+		return p.errorf(t, "cursor must be a non-negative integer")
 	}
 	p.pos++
-	if n, err := strconv.ParseInt(t.text, 10, 64); err == nil && n >= 0 {
-		p.query.Offset = n
-		return nil
-	}
-	if n, err := strconv.ParseUint(t.text, 10, 64); err == nil {
-		p.query.Offset = n
-		return nil
-	}
-	return p.errorf(t, "offset must be a non-negative integer or string")
+	p.query.Cursor = n
+	p.cursorSeen = true
+	return nil
 }
 
 func (p *parser) commaOrEnd() bool { return p.commaOr(tRParen) }

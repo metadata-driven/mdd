@@ -75,7 +75,7 @@ func (s *Set[T]) Fetch(fn func(*T)) *Set[T] {
 }
 
 // Query adds conditions and ordering from an xquery expression.
-// Nonzero limits and nonempty offsets replace the current values.
+// Nonzero limits and cursors replace the current values.
 func (s *Set[T]) Query(expr string) *Set[T] {
 	s.objectSet().Query(expr)
 	return s
@@ -102,22 +102,27 @@ func (s *Set[T]) WhereContainsAny(name string, values ...any) *Set[T] {
 	return s.Where(name, OpContainsAny, values...)
 }
 
-// Order sets the sort columns. A trailing "-" selects descending order.
+// SetOrder sets the sort columns. A trailing "-" selects descending order.
 // A trailing "+" or an unmarked column selects ascending order.
-func (s *Set[T]) Order(names ...string) *Set[T] {
-	s.objectSet().Order(names...)
+func (s *Set[T]) SetOrder(names ...string) *Set[T] {
+	s.objectSet().SetOrder(names...)
 	return s
 }
 
-// Limit sets the maximum number of results of a structured query. Zero removes the limit.
-func (s *Set[T]) Limit(n int64) *Set[T] {
-	s.objectSet().Limit(n)
+// SetLimit sets the maximum number of results of a structured query. Zero removes the limit.
+func (s *Set[T]) SetLimit(n int64) *Set[T] {
+	s.objectSet().SetLimit(n)
 	return s
 }
 
-// Offset sets the continuation offset returned by the storage driver.
-func (s *Set[T]) Offset(offset string) *Set[T] {
-	s.objectSet().Offset(offset)
+// Limit returns the configured result limit. Zero means unlimited.
+func (s *Set[T]) Limit() int64 {
+	return s.objectSet().Limit()
+}
+
+// SetCursor resumes the query after id in query order. Zero starts at the beginning.
+func (s *Set[T]) SetCursor(id uint64) *Set[T] {
+	s.objectSet().SetCursor(id)
 	return s
 }
 
