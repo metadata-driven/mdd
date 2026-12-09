@@ -80,7 +80,7 @@ options:
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `name` | yes | Stable identifier inside the owning scope. |
-| `title` | no | Primary display value. Defaults to a humanized `name`. |
+| `title` | no | Primary display value. When omitted or empty, defaults to `name` with its first letter capitalized. |
 | `description` | no | Longer user-facing presentation. |
 | `icon` | no | Icon name, emoji, URI, or provider-specific icon value. |
 | `options` | no | Arbitrary JSON-compatible settings for schema builders and drivers. |
@@ -808,9 +808,10 @@ definition. `LookupAttr("user.type")` returns the field. The generic
 
 An attribute declared with `type: enum` or `type: enum[]` creates a separate
 model-scoped enum node at the attribute's path. Presentation fields on the
-inline declaration describe the field, and the enum uses its name as its
-default title. Moving the same `items` sequence to a named declaration inside
-the same model preserves the enum path, item paths, and effective IDs.
+inline declaration describe the field, and the enum's title defaults to its
+name with the first letter capitalized. Moving the same `items` sequence to a
+named declaration inside the same model preserves the enum path, item paths,
+and effective IDs.
 
 #### Scalar enum
 

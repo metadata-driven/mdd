@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/goldic/js"
 )
@@ -212,12 +214,15 @@ func (o *node) initialize(inlineEnum bool) {
 		}
 		o.itemData = data.Clone()
 	}
-	o.title = o.name
 	if !inlineEnum {
 		o.options = optionalMap(o.raw, "options", o.path+".options")
-		o.title = or(o.text("title"), o.name)
+		o.title = o.text("title")
 		o.description = o.text("description")
 		o.icon = o.text("icon")
+	}
+	if o.title == "" && o.name != "" {
+		first, size := utf8.DecodeRuneInString(o.name)
+		o.title = string(unicode.ToUpper(first)) + o.name[size:]
 	}
 
 	switch o.section {
@@ -611,7 +616,7 @@ func (o *node) attributeLayout() attributeLayout {
 			result.groups = append(result.groups, group)
 		}
 		if o.SetName() != "" {
-			result.attrs = append(result.attrs, o.newChild(js.Object{"name": "id", "type": TypeID}, "attrs"))
+			result.attrs = append(result.attrs, o.newChild(js.Object{"name": "id", "type": TypeID, "title": "ID"}, "attrs"))
 		}
 		return result
 	})
@@ -879,13 +884,6 @@ func (o *node) validateStructure() {
 			}
 		}
 	}
-}
-
-func or[T comparable](a, b T) (zero T) {
-	if a != zero {
-		return a
-	}
-	return b
 }
 
 func findByName[T interface{ Name() string }](objects []T, name string) (zero T) {

@@ -33,6 +33,7 @@ type Node interface {
 	Lookup(path string) Node
 	Children() []Node
 	Name() string
+	// Title returns the display title, defaulting to Name with its first letter capitalized.
 	Title() string
 	Description() string
 	Icon() string

@@ -306,7 +306,7 @@ models:
 `)
 	assertEqual(t, cfg.Name(), "project")
 	note := lookupNode(t, cfg, "note")
-	assertEqual(t, note.Title(), "note")
+	assertEqual(t, note.Title(), "Note")
 	require(t, note.Icon() == "" && note.Description() == "", "missing presentation strings must stay empty")
 	require(t, note.Source() == nil, "a model without source must not select an arbitrary provider")
 	assertEqual(t, len(cfg.Sources()), 0)
