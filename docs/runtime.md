@@ -201,6 +201,13 @@ inside an execution context. `attr.Writable()` reports whether the field has
 mutable storage. IDs, set attributes, and fields fixed in a predefined item's
 `data` are read-only.
 
+`attr.Lookup(offset, limit)` returns a page of candidates for a model or enum
+reference. It uses the target model's set or the enum's declared items. A
+configured `lookup` is evaluated against the owner and can filter or order
+those candidates. For enum lookups, queries can use `id`, `name`, `title`,
+`description`, and `icon`. The offset counts matching rows after applying any
+limit or offset in the query.
+
 `object.NewAttrSet(name)` builds an `*mdd.ObjectSet` from the attribute's
 metadata query in the object's transaction context. `mdd.AttrSet[T](object, name)`
 builds a typed set in the same context.
