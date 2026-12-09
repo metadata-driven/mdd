@@ -80,8 +80,11 @@ type Model interface {
 	// Register binds a Go struct type during sequential configuration setup.
 	Register(reflect.Type) struct{}
 
-	// SetName is the canonical name of the model's queryable set, if any.
+	// SetName returns the canonical set name, defaulting to Name when set is omitted.
+	// An explicitly empty or null set disables the queryable set.
 	SetName() string
+	// SetTitle returns the set's display title, defaulting to SetName with its first letter capitalized.
+	SetTitle() string
 
 	// ToTitle, ToDescription, and ToIcon return the instance presentation expressions.
 	ToTitle() string

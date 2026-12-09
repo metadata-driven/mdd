@@ -31,6 +31,7 @@ type node struct {
 	model         string
 	modelType     reflect.Type
 	set           string
+	setTitle      string
 	toTitle       string
 	toDescription string
 	toIcon        string
@@ -220,10 +221,7 @@ func (o *node) initialize(inlineEnum bool) {
 		o.description = o.text("description")
 		o.icon = o.text("icon")
 	}
-	if o.title == "" && o.name != "" {
-		first, size := utf8.DecodeRuneInString(o.name)
-		o.title = string(unicode.ToUpper(first)) + o.name[size:]
-	}
+	o.title = titleOrName(o.title, o.name)
 
 	switch o.section {
 	case "sources":
@@ -233,9 +231,13 @@ func (o *node) initialize(inlineEnum bool) {
 		o.toDescription = o.text("to_description")
 		o.toIcon = o.text("to_icon")
 		o.set = o.text("set")
+		if !o.raw.Has("set") {
+			o.set = o.name
+		}
 		if o.set != "" && (!validTypePath(o.set) || strings.Contains(o.set, ".")) {
 			panic(fmt.Errorf("%s.set must be a local identifier", o.Path()))
 		}
+		o.setTitle = titleOrName(o.text("set_title"), o.set)
 	case "attrs":
 		o.lookupQuery = o.text("lookup")
 		o.unit = o.text("unit")
@@ -261,6 +263,14 @@ func (o *node) initialize(inlineEnum bool) {
 
 func (o *node) text(key string) string {
 	return optionalString(o.raw, key, o.Path()+"."+key)
+}
+
+func titleOrName(title, name string) string {
+	if title != "" || name == "" {
+		return title
+	}
+	first, size := utf8.DecodeRuneInString(name)
+	return string(unicode.ToUpper(first)) + name[size:]
 }
 
 func (o *node) Lookup(path string) Node {
@@ -744,9 +754,8 @@ func (o *node) resolveSource(name string) Source {
 	panic(fmt.Errorf("%s references unknown source %q", o.Path(), name))
 }
 
-func (o *node) SetName() string {
-	return o.set
-}
+func (o *node) SetName() string  { return o.set }
+func (o *node) SetTitle() string { return o.setTitle }
 
 func (o *node) Type() TypeInfo {
 	return cached(o, cacheType, func() TypeInfo {

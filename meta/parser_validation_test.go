@@ -45,7 +45,7 @@ func TestParseYAMLRejectsInvalidConfiguration(t *testing.T) {
 		{"unknown group source", "models: [{name: user, attrs: [{group: general, source: missing}]}]", `user.groups.general references unknown source "missing"`},
 		{"non-string model domains", "models: [{name: user, domains: 42}]", "user.domains must be a string or a list of strings"},
 		{"nested models", "models: [{name: user, models: []}]", "models may only be declared at the document root"},
-		{"reference without identifier", "models: [{name: user, attrs: [{name: owner, type: person}]}, {name: person}]", "has no scalar identifier"},
+		{"reference without identifier", "models: [{name: user, attrs: [{name: owner, type: person}]}, {name: person, set: ''}]", "has no scalar identifier"},
 		{"reserved identifier attribute", "models: [{name: user, set: users, attrs: [{group: general, attrs: [{name: id, type: id}]}]}]", "user.attrs[0].attrs[0].name: id is reserved"},
 		{"items on scalar", "models: [{name: user, attrs: [{name: status, type: string, items: []}]}]", "items is allowed only on enum"},
 		{"items on a reference to a named enum", "enums: [{name: status}]\nmodels: [{name: user, attrs: [{name: status, type: status, items: []}]}]", "items is allowed only on enum"},

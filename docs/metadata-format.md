@@ -369,8 +369,8 @@ models:
 | `to_icon` | Optional instance icon, as a literal or a template. |
 | `source` | Default authoritative source. |
 | `domains` | Domain name or ordered list of names. Provides the default for attributes. |
-| `set` | Canonical queryable set name. |
-| `set_title` | Set title. |
+| `set` | Canonical queryable set name. Defaults to `name` when omitted. An empty string or `null` disables the set. |
+| `set_title` | Set title. When omitted or empty, defaults to the effective set name with its first letter capitalized. |
 | `set_description` | Set description. |
 | `set_icon` | Set icon. |
 | `attrs` | Ordered attribute declarations. |

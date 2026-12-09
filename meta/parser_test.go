@@ -319,7 +319,8 @@ models:
 	assertSameNode(t, lookupNode(t, cfg, "person.last_note").Type().Target, note)
 	assertEqual(t, lookupNode(t, cfg, "person.last_note").Type().Primitive.Name(), TypeID)
 	assertNames(t, lookupNode(t, cfg, "person").Attrs(), "last_note", "id")
-	require(t, cfg.Lookup("summary.id") == nil, "a model without a set must not receive an implicit ID")
+	assertEqual(t, cfg.LookupModel("summary").SetName(), "summary")
+	assertEqual(t, lookupNode(t, cfg, "summary.id").Type().PrimitiveTypeName(), TypeID)
 	assertEqual(t, lookupNode(t, cfg, "summary.amount").Type().Precision, 0)
 	assertEqual(t, lookupNode(t, cfg, "summary.amount").Type().Scale, 0)
 }
