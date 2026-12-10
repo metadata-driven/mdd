@@ -179,3 +179,12 @@ type Index interface {
 	IndexType() IndexType
 	Source() Source
 }
+
+// IndexType describes how an index organizes its attributes.
+type IndexType string
+
+const (
+	IndexTypeRegular  IndexType = "regular"
+	IndexTypeUnique   IndexType = "unique"
+	IndexTypeFulltext IndexType = "fulltext"
+)

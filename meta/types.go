@@ -2,14 +2,9 @@ package meta
 
 import "github.com/goldic/js"
 
-// IndexType describes how an index organizes its attributes.
-type IndexType string
-
-const (
-	IndexTypeRegular  IndexType = "regular"
-	IndexTypeUnique   IndexType = "unique"
-	IndexTypeFulltext IndexType = "fulltext"
-)
+type Primitive interface {
+	Node
+}
 
 type TypeInfo struct {
 	Expr       string
@@ -20,10 +15,6 @@ type TypeInfo struct {
 	Length     int
 	Precision  int
 	Scale      int
-}
-
-type Primitive interface {
-	Node
 }
 
 const (
