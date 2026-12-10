@@ -6,40 +6,67 @@ import (
 	"github.com/goldic/js"
 )
 
-// Node kinds describe normalized metadata roles; they are not YAML fields.
-const (
-	KindUnknown = iota
-	KindConfig
-	KindDomain
-	KindSource
-	KindType
-	KindModel
-	KindAttr
-	KindSet
-	KindEnum
-	KindItem
-	KindIndex
-	KindGroup
-)
-
-// Node contains the properties shared by every metadata node.
+// Node describes an entry in the metadata graph.
 type Node interface {
-	String() string
+	// Kind returns the node's role as one of the Kind constants.
 	Kind() int
-	Path() string
-	Parent() Node
-	Root() Config
-	Raw() js.Object
-	Lookup(path string) Node
-	Children() []Node
+	// Name returns the local name of the node.
 	Name() string
+	// Path returns the canonical metadata path.
+	Path() string
+	// String returns the canonical metadata path.
+	String() string
+
+	// Root returns the configuration that owns this node.
+	Root() Config
+	// Parent returns the enclosing node, or nil for the configuration root.
+	Parent() Node
+	// Children returns the immediate children of the node in metadata order.
+	Children() []Node
+	// Lookup resolves a path or model set name in the configuration.
+	// It returns nil if there is no match.
+	Lookup(path string) Node
+
 	// Title returns the display title, defaulting to Name with its first letter capitalized.
 	Title() string
+	// Description returns the display description.
 	Description() string
+	// Icon returns the display icon.
 	Icon() string
+
+	// Raw returns the underlying metadata object.
+	Raw() js.Object
 	// Options returns arbitrary schema and driver settings.
 	Options() js.Object
 }
+
+// Node kinds identify the roles of normalized metadata nodes.
+const (
+	// KindUnknown identifies an unrecognized node.
+	KindUnknown = iota
+	// KindConfig identifies the configuration root.
+	KindConfig
+	// KindDomain identifies a domain declaration.
+	KindDomain
+	// KindSource identifies a storage source.
+	KindSource
+	// KindType identifies a built-in primitive type.
+	KindType
+	// KindModel identifies a model declaration.
+	KindModel
+	// KindAttr identifies a scalar, reference, or materialized collection attribute.
+	KindAttr
+	// KindSet identifies an attribute with a queryable result.
+	KindSet
+	// KindEnum identifies an enumeration.
+	KindEnum
+	// KindItem identifies a predefined model item or an enum value.
+	KindItem
+	// KindIndex identifies a model index.
+	KindIndex
+	// KindGroup identifies a group of model attributes.
+	KindGroup
+)
 
 // Config is the root of a metadata document and provides access to its declarations.
 type Config interface {
@@ -86,97 +113,138 @@ type Config interface {
 	AttrByName(name string) Attribute
 }
 
+// Domain classifies models and attributes by subject area.
 type Domain interface {
 	Node
 }
 
-type Model interface {
-	Node
-
-	ModelType() reflect.Type
-	// Register binds a Go struct type during sequential configuration setup.
-	Register(reflect.Type) struct{}
-
-	// SetName returns the canonical set name, defaulting to Name when set is omitted.
-	// An explicitly empty or null set disables the queryable set.
-	SetName() string
-	// SetTitle returns the set's display title, defaulting to SetName with its first letter capitalized.
-	SetTitle() string
-
-	// ToTitle, ToDescription, and ToIcon return the instance presentation expressions.
-	ToTitle() string
-	ToDescription() string
-	ToIcon() string
-
-	Domains() []Domain
-	Attrs() []Attribute
-	Groups() []Group
-	Items() []Item
-	Indexes() []Index
-	Source() Source
-}
-
-type Enum interface {
-	Node
-
-	ModelType() reflect.Type
-	// Register binds a Go struct type during sequential configuration setup.
-	Register(reflect.Type) struct{}
-
-	Items() []Item
-}
-
+// Source describes a named storage source.
 type Source interface {
 	Node
+
+	// Conn returns the driver connection string.
 	Conn() string
 }
 
+// Model describes a named entity and its attributes.
+type Model interface {
+	Node
+
+	// ModelType returns the registered Go struct type, or nil if none is registered.
+	ModelType() reflect.Type
+	// Register binds a Go struct type during sequential configuration setup.
+	Register(reflect.Type) struct{}
+
+	// SetName returns the queryable set name, defaulting to Name when set is omitted.
+	// An explicitly empty or null set disables the queryable set.
+	SetName() string
+	// SetTitle returns the set's display title, defaulting to the capitalized set name.
+	SetTitle() string
+
+	// ToTitle returns the expression for an instance's title.
+	ToTitle() string
+	// ToDescription returns the expression for an instance's description.
+	ToDescription() string
+	// ToIcon returns the expression for an instance's icon.
+	ToIcon() string
+
+	// Attrs returns the model attributes, including the generated identifier if present.
+	Attrs() []Attribute
+	// Groups returns the attribute groups in declaration order.
+	Groups() []Group
+	// Indexes returns declared indexes and indexes generated from attribute shorthands.
+	Indexes() []Index
+	// Items returns the predefined items in declaration order.
+	Items() []Item
+
+	// Domains returns the model's domains in declaration order.
+	Domains() []Domain
+	// Source returns the model's effective storage source, or nil if none is available.
+	Source() Source
+}
+
+// Enum describes an enumeration and its allowed values.
+type Enum interface {
+	Node
+
+	// ModelType returns the registered Go struct type, or nil if none is registered.
+	ModelType() reflect.Type
+	// Register binds a Go struct type during sequential configuration setup.
+	Register(reflect.Type) struct{}
+
+	// Items returns the enum values in declaration order.
+	Items() []Item
+}
+
+// Attribute describes a field declared on a model or exposed by an enumeration.
 type Attribute interface {
 	Node
+
+	// Model returns the enclosing model's name, or an empty string if there is none.
+	Model() string
+	// Type returns the resolved value type and its cardinality.
 	Type() TypeInfo
+
 	// Required reports whether the attribute requires a nonempty input value.
 	// When omitted, the setting defaults to whether the attribute belongs to a unique index.
 	Required() bool
-	// Unit returns the declared unit text or template expression.
-	Unit() string
-	// Domains returns the attribute's effective domains in declaration order.
-	Domains() []Domain
 	// IndexType returns the declared shorthand index type, or an empty value.
 	IndexType() IndexType
-	Query() string
-	LookupQuery() string
-	Source() Source
-	Model() string
+
+	// Unit returns the declared unit text or template expression.
+	Unit() string
 	// Multiline reports whether the attribute requests a multiline text input.
 	Multiline() bool
+
+	// Query returns the declared query expression for a set attribute.
+	Query() string
+	// LookupQuery returns the declared query expression for reference candidates.
+	LookupQuery() string
+
+	// Domains returns the attribute's effective domains in declaration order.
+	Domains() []Domain
+	// Source returns the attribute's effective storage source, or nil if none is available.
+	Source() Source
+}
+
+// Set describes an attribute that produces a queryable result.
+type Set interface {
+	Attribute
 }
 
 // Group describes a presentation and storage grouping of model attributes.
 type Group interface {
 	Node
+
+	// Attrs returns the attributes in the group in declaration order.
 	Attrs() []Attribute
 	// Source returns the group's effective source, inherited from the model if omitted.
 	Source() Source
 }
 
-type Set interface {
-	Attribute
-}
-
+// Item describes a predefined model item or an enum value.
 type Item interface {
 	Node
-	// ItemID returns the effective identifier, whether explicit or positional.
-	ItemID() any
-	// Data returns the item payload.
-	Data() js.Object
-	Source() Source
+
+	// Model returns the enclosing model's name, or an empty string if there is none.
 	Model() string
+	// ItemID returns the explicit or positional identifier.
+	ItemID() any
+	// Data returns the item's declared data.
+	Data() js.Object
+	// Source returns the storage source inherited from the enclosing model or enum.
+	Source() Source
 }
 
+// Index describes the attributes and storage source of a model index.
 type Index interface {
 	Node
+
+	// Attrs returns the indexed attributes in index order.
 	Attrs() []Attribute
+	// IndexType returns the kind of index.
 	IndexType() IndexType
+	// Source returns the index's effective storage source, or nil if none is available.
 	Source() Source
 }
 
@@ -184,7 +252,10 @@ type Index interface {
 type IndexType string
 
 const (
-	IndexTypeRegular  IndexType = "regular"
-	IndexTypeUnique   IndexType = "unique"
+	// IndexTypeRegular declares an ordinary, non-unique index.
+	IndexTypeRegular IndexType = "regular"
+	// IndexTypeUnique declares an index that enforces unique combinations of indexed values.
+	IndexTypeUnique IndexType = "unique"
+	// IndexTypeFulltext declares an index for full-text search.
 	IndexTypeFulltext IndexType = "fulltext"
 )
