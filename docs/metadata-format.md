@@ -820,9 +820,17 @@ Within a model, named and inline declarations share the type namespace. Two
 such declarations of `user.type` are an error. Attributes have their own
 namespace, so the named enum and the attribute `user.type` can coexist.
 
-In Go, `LookupType("user.type")` and `LookupEnum("user.type")` return the enum
-definition. `LookupAttr("user.type")` returns the field. The generic
-`Lookup("user.type")` resolves to the enum at this shared path.
+In Go, `TypeByName("user.type")` and `EnumByName("user.type")` return the enum
+definition. `AttrByName("user.type")` returns the field. The generic
+`Lookup("user.type")` resolves to the enum at this shared path. An exact path
+takes precedence. A short name selects the first match in `Types()` or
+`Enums()` order. Root enums precede model-scoped enums, which follow model
+declaration order. YAML references to model-scoped enums use the full path.
+
+`AttrByName` also follows attribute references. If `user.orders` targets
+`order`, then `user.orders.account`, `user.order.account`, and `order.account`
+resolve to the same attribute. A declared field takes precedence over an
+alias based on the reference's target model name.
 
 ### Inline enums
 

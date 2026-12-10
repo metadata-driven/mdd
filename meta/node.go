@@ -15,7 +15,7 @@ type node struct {
 	section       string
 	parent        *node
 	group         *node
-	root          *node
+	root          *nodeRoot
 	kind          int
 	name          string
 	path          string
@@ -41,12 +41,10 @@ type node struct {
 	indexType     IndexType
 	groupAttrs    []Attribute
 	cache         map[int]any
-	modelByGoType map[reflect.Type]*node
 }
 
 var (
 	_ Node      = (*node)(nil)
-	_ Config    = (*node)(nil)
 	_ Domain    = (*node)(nil)
 	_ Primitive = (*node)(nil)
 	_ Model     = (*node)(nil)
@@ -61,8 +59,8 @@ var (
 
 const (
 	cacheChildren = iota
+	cachePrimitiveTypes
 	cacheTypes
-	cacheAllTypes
 	cacheEnums
 	cacheLocalEnums
 	cacheDomains
@@ -75,7 +73,6 @@ const (
 	cacheType
 	cacheQuery
 	cacheIndexes
-	cacheStore
 	cacheMemorySource
 	cacheAttributeLayout
 )
@@ -84,11 +81,6 @@ type attributeLayout struct {
 	attrs  []Attribute
 	groups []Group
 	enums  []Enum
-}
-
-type nodeLookup struct {
-	nodes map[string]Node
-	attrs map[string]Attribute
 }
 
 func (o *node) Raw() js.Object      { return o.raw }
@@ -107,7 +99,6 @@ func (o *node) Unit() string        { return o.unit }
 func (o *node) Multiline() bool     { return o.multiline }
 func (o *node) Required() bool      { return o.required }
 func (o *node) Model() string       { return o.model }
-func (o *node) Version() string     { return o.raw.GetStr("version") }
 
 func (o *node) ItemID() any { return o.itemID }
 
@@ -125,16 +116,13 @@ func (o *node) Parent() Node {
 	if o.parent == nil {
 		return nil
 	}
+	if o.parent.kind == KindConfig {
+		return o.root
+	}
 	return o.parent
 }
 
-func newRootNode(raw js.Object) *node {
-	result := &node{raw: raw, section: "root", modelByGoType: make(map[reflect.Type]*node)}
-	result.root = result
-	result.initialize(false)
-	result.warm()
-	return result
-}
+func (o *node) Lookup(path string) Node { return o.root.Lookup(path) }
 
 func (o *node) newChild(raw js.Object, section string) *node {
 	result := &node{raw: raw, section: section, parent: o, root: o.root}
@@ -279,60 +267,6 @@ func titleOrName(title, name string) string {
 	return string(unicode.ToUpper(first)) + name[size:]
 }
 
-func (o *node) Lookup(path string) Node {
-	lookup := o.lookup()
-	if node := lookup.nodes[path]; node != nil {
-		return node
-	}
-	return lookup.attrs[path]
-}
-
-func (o *node) LookupAttr(path string) Attribute {
-	return o.lookup().attrs[path]
-}
-
-func (o *node) lookup() nodeLookup {
-	return cached(o.root, cacheStore, func() nodeLookup {
-		result := nodeLookup{nodes: make(map[string]Node), attrs: make(map[string]Attribute)}
-		var visit func(Node)
-		visit = func(current Node) {
-			path := current.Path()
-			if current.Kind() == KindAttr || current.Kind() == KindSet {
-				attr := current.(*node)
-				result.attrs[path] = attr
-				// Items take precedence over built-in enum fields in generic lookup.
-				if attr.parent.kind == KindEnum {
-					return
-				}
-			}
-			// The model's enum definitions follow its attributes in the walk.
-			if previous := result.nodes[path]; previous != nil &&
-				(current.Kind() != KindEnum || result.attrs[path] != previous) {
-				panic(fmt.Errorf("duplicate metadata path %q", path))
-			}
-			result.nodes[path] = current
-			for _, child := range current.Children() {
-				visit(child)
-			}
-		}
-		visit(o.root)
-		for _, model := range o.root.Models() {
-			name := model.SetName()
-			if name == "" {
-				continue
-			}
-			if previous := result.nodes[name]; previous != nil && previous != model {
-				if previous.Kind() == KindModel && previous.(Model).SetName() == name {
-					panic(fmt.Errorf("duplicate set name %q", name))
-				}
-				panic(fmt.Errorf("set name %q conflicts with metadata path %q", name, previous.Path()))
-			}
-			result.nodes[name] = model
-		}
-		return result
-	})
-}
-
 func validateName(name, location string) {
 	if name == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, ".[]<> \t\r\n") {
 		panic(fmt.Errorf("%s.name must be a nonempty local identifier", location))
@@ -367,12 +301,6 @@ func (o *node) Children() []Node {
 	return cached(o, cacheChildren, func() []Node {
 		var result []Node
 		switch o.section {
-		case "root":
-			result = appendNodes(result, o.Types())
-			result = appendNodes(result, o.Domains())
-			result = appendNodes(result, o.Models())
-			result = appendNodes(result, o.localEnums())
-			result = appendNodes(result, o.Sources())
 		case "models":
 			result = appendNodes(result, o.Attrs())
 			result = appendNodes(result, o.localEnums())
@@ -382,44 +310,6 @@ func (o *node) Children() []Node {
 		case "enums":
 			result = appendNodes(result, o.Attrs())
 			result = appendNodes(result, o.Items())
-		}
-		return result
-	})
-}
-
-func (o *node) Types() []Primitive {
-	return cached(o, cacheTypes, func() []Primitive {
-		if o.section != "root" {
-			return nil
-		}
-		result := make([]Primitive, len(predefinedTypeSpecs))
-		for i, spec := range predefinedTypeSpecs {
-			result[i] = o.newChild(spec.Clone(), "types")
-		}
-		return result
-	})
-}
-
-func (o *node) AllTypes() []Node {
-	return cached(o, cacheAllTypes, func() []Node {
-		if o.section != "root" {
-			return nil
-		}
-		result := make([]Node, 0, len(o.Types())+len(o.Models()))
-		result = appendNodes(result, o.Types())
-		result = appendNodes(result, o.Models())
-		return appendNodes(result, o.Enums())
-	})
-}
-
-func (o *node) Enums() []Enum {
-	return cached(o, cacheEnums, func() []Enum {
-		if o.kind != KindConfig {
-			return nil
-		}
-		result := o.localEnums()
-		for _, model := range o.Models() {
-			result = append(result, model.(*node).localEnums()...)
 		}
 		return result
 	})
@@ -441,33 +331,9 @@ func (o *node) localEnums() []Enum {
 	})
 }
 
-func (o *node) LookupType(name string) Node {
-	for _, target := range o.root.AllTypes() {
-		targetName := target.Path()
-		if target.Kind() == KindType {
-			targetName = target.Name()
-		}
-		if targetName == name {
-			return target
-		}
-	}
-	return nil
-}
-
-func (o *node) Models() []Model {
-	return cached(o, cacheModels, func() []Model {
-		if o.section != "root" {
-			return nil
-		}
-		return declarations[Model](o, "models")
-	})
-}
-
 func (o *node) Domains() []Domain {
 	return cached(o, cacheDomains, func() []Domain {
 		switch o.section {
-		case "root":
-			return declarations[Domain](o, "domains")
 		case "attrs":
 			if !o.raw.Has("domains") {
 				return o.parent.Domains()
@@ -498,52 +364,6 @@ func (o *node) Domains() []Domain {
 	})
 }
 
-func (o *node) Sources() []Source {
-	return cached(o, cacheSources, func() []Source {
-		if o.section != "root" {
-			return nil
-		}
-		result := o.declaredSources()
-		if len(o.Enums()) == 0 {
-			return result
-		}
-		for _, source := range result {
-			if source.Conn() == "mem:" {
-				return result
-			}
-		}
-		return append(result, o.memorySource())
-	})
-}
-
-func (o *node) DefaultSource() Source {
-	sources := o.root.declaredSources()
-	if len(sources) == 0 {
-		return nil
-	}
-	return sources[0]
-}
-
-func (o *node) declaredSources() []Source {
-	return cached(o, cacheDeclaredSources, func() []Source {
-		return declarations[Source](o, "sources")
-	})
-}
-
-func (o *node) memorySource() Source {
-	return cached(o.root, cacheMemorySource, func() Source {
-		names := make(map[string]bool)
-		for _, source := range o.root.declaredSources() {
-			names[source.Name()] = true
-		}
-		name := "mem"
-		for names[name] {
-			name = "enum_" + name
-		}
-		return o.root.newChild(js.Object{"name": name, "conn": "mem:"}, "sources")
-	})
-}
-
 func (o *node) Attrs() []Attribute {
 	if o.section == "models" {
 		return cached(o, cacheAttrs, func() []Attribute { return o.attributeLayout().attrs })
@@ -567,8 +387,8 @@ func (o *node) Attrs() []Attribute {
 			result := make([]Attribute, 0, len(names))
 			seen := make(map[string]bool, len(names))
 			for _, name := range names {
-				attr := findByName(o.parent.Attrs(), name)
-				if attr == nil || attr.Type().Set || seen[name] {
+				attr := o.root.attrsByPath[o.parent.path+"."+name]
+				if attr == nil || attr.Parent() != o.parent || attr.Type().Set || seen[name] {
 					panic(fmt.Errorf("%s references unknown, repeated or queryable attribute %q", o.Path(), name))
 				}
 				seen[name] = true
@@ -774,7 +594,7 @@ func (o *node) Type() TypeInfo {
 		}
 		result := TypeInfo{
 			Expr:       parsed.expression(),
-			Target:     o.root.LookupType(parsed.name),
+			Target:     o.root.typeByReference(parsed.name),
 			Collection: parsed.collection,
 			Set:        parsed.isSet,
 			Length:     parsed.length,
@@ -791,10 +611,10 @@ func (o *node) Type() TypeInfo {
 		case KindType:
 			result.Primitive = result.Target.(Primitive)
 		case KindEnum:
-			result.Primitive = findByName(o.root.Types(), TypeString)
+			result.Primitive = o.root.TypeByName(TypeString).(Primitive)
 		case KindModel:
 			if result.Target.(Model).SetName() != "" {
-				result.Primitive = findByName(o.root.Types(), TypeID)
+				result.Primitive = o.root.TypeByName(TypeID).(Primitive)
 			}
 		}
 		return result
@@ -810,31 +630,9 @@ func (o *node) Query() string {
 	})
 }
 
-// warm completes the graph before checking relationships. Forward and cyclic
-// model references therefore share the same nodes without recursive parsing.
-func (o *node) warm() {
-	o.Lookup("")
-	var visit func(*node)
-	visit = func(current *node) {
-		current.validateStructure()
-		current.warmCache()
-		current.validate()
-		for _, child := range current.Children() {
-			visit(child.(*node))
-		}
-	}
-	visit(o)
-}
-
 func (o *node) warmCache() {
 	o.Children()
 	switch o.kind {
-	case KindConfig:
-		o.Types()
-		o.AllTypes()
-		o.Domains()
-		o.Models()
-		o.Sources()
 	case KindModel:
 		o.Domains()
 		o.Attrs()
@@ -870,14 +668,6 @@ func (o *node) warmCache() {
 }
 
 func (o *node) validateStructure() {
-	if o.section == "root" {
-		for _, key := range []string{"types", "kind"} {
-			if o.raw.Has(key) {
-				panic(fmt.Errorf("root.%s is unsupported; use the models/sources format", key))
-			}
-		}
-		return
-	}
 	if o.section == "items" {
 		return
 	}

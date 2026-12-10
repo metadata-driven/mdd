@@ -41,35 +41,49 @@ type Node interface {
 	Options() js.Object
 }
 
+// Config is the root of a metadata document and provides access to its declarations.
 type Config interface {
 	Node
 
-	// Version returns the document's format version or the parser's current version.
+	// Version returns the metadata format version, defaulting to CurrentVersion.
 	Version() string
 
+	// Domains returns the declared domains in document order.
 	Domains() []Domain
+	// Sources returns the declared sources, with an in-memory source for enums when needed.
 	Sources() []Source
-	// DefaultSource returns the first declared source, or nil when none are declared.
+	// DefaultSource returns the first declared source, or nil if none is declared.
 	DefaultSource() Source
 
-	Types() []Primitive
-	AllTypes() []Node
-	// LookupType resolves a base name used in a type expression.
-	LookupType(name string) Node
+	// Types returns primitive types, models, and enums, in that order.
+	Types() []Node
+	// PrimitiveTypes returns the built-in primitive types.
+	PrimitiveTypes() []Primitive
+	// TypeByName returns the type at an exact path or the first match by name
+	// in Types order. It returns nil if there is no match.
+	TypeByName(name string) Node
 
-	Enums() []Enum
-	EnumByType(typ reflect.Type) Enum
-	LookupEnum(path string) Enum
-
+	// Models returns the models in declaration order.
 	Models() []Model
-	// ModelByType returns the model for a uniquely registered Go type,
+	// ModelByType returns the model registered for the given Go type,
 	// or nil if there is no unique match.
 	ModelByType(typ reflect.Type) Model
-	// LookupModel returns the model with the given canonical name, or nil.
-	LookupModel(name string) Model
+	// ModelByName returns the model with the given metadata name or path,
+	// or nil if it is absent.
+	ModelByName(name string) Model
 
-	// LookupAttr finds an attribute by its canonical metadata path.
-	LookupAttr(path string) Attribute
+	// Enums returns root enums followed by model-scoped enums in model declaration order.
+	Enums() []Enum
+	// EnumByType returns the enum registered for the given Go type,
+	// or nil if none is registered.
+	EnumByType(typ reflect.Type) Enum
+	// EnumByName returns the enum at an exact path or the first match by name
+	// in Enums order. It returns nil if there is no match.
+	EnumByName(name string) Enum
+
+	// AttrByName returns the attribute at the given path, or nil if it is absent.
+	// Paths may follow references using field names or target model names.
+	AttrByName(name string) Attribute
 }
 
 type Domain interface {

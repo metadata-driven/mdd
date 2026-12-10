@@ -1,0 +1,240 @@
+package meta
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/goldic/js"
+)
+
+// nodeRoot owns the configuration-wide indexes and the metadata tree.
+type nodeRoot struct {
+	node
+
+	nodesByPath    map[string]Node
+	attrsByPath    map[string]Attribute
+	typesByName    map[string]Node
+	enumsByName    map[string]Enum
+	referencePaths map[string]string
+	modelByGoType  map[reflect.Type]*node
+}
+
+var _ Config = (*nodeRoot)(nil)
+
+func newRootNode(raw js.Object) *nodeRoot {
+	result := &nodeRoot{
+		node:          node{raw: raw, section: "root"},
+		modelByGoType: make(map[reflect.Type]*node),
+	}
+	result.root = result
+	result.initialize(false)
+	result.warm()
+	return result
+}
+
+func (o *nodeRoot) Version() string { return o.raw.GetStr("version") }
+
+func (o *nodeRoot) Children() []Node {
+	return cached(&o.node, cacheChildren, func() []Node {
+		var result []Node
+		result = appendNodes(result, o.PrimitiveTypes())
+		result = appendNodes(result, o.Domains())
+		result = appendNodes(result, o.Models())
+		result = appendNodes(result, o.localEnums())
+		return appendNodes(result, o.Sources())
+	})
+}
+
+func (o *nodeRoot) Domains() []Domain {
+	return cached(&o.node, cacheDomains, func() []Domain {
+		return declarations[Domain](&o.node, "domains")
+	})
+}
+
+func (o *nodeRoot) PrimitiveTypes() []Primitive {
+	return cached(&o.node, cachePrimitiveTypes, func() []Primitive {
+		result := make([]Primitive, len(predefinedTypeSpecs))
+		for i, spec := range predefinedTypeSpecs {
+			result[i] = o.newChild(spec.Clone(), "types")
+		}
+		return result
+	})
+}
+
+func (o *nodeRoot) Types() []Node {
+	return cached(&o.node, cacheTypes, func() []Node {
+		result := make([]Node, 0, len(o.PrimitiveTypes())+len(o.Models()))
+		result = appendNodes(result, o.PrimitiveTypes())
+		result = appendNodes(result, o.Models())
+		return appendNodes(result, o.Enums())
+	})
+}
+
+func (o *nodeRoot) Enums() []Enum {
+	return cached(&o.node, cacheEnums, func() []Enum {
+		result := o.localEnums()
+		for _, model := range o.Models() {
+			result = append(result, model.(*node).localEnums()...)
+		}
+		return result
+	})
+}
+
+func (o *nodeRoot) Models() []Model {
+	return cached(&o.node, cacheModels, func() []Model {
+		return declarations[Model](&o.node, "models")
+	})
+}
+
+func (o *nodeRoot) Sources() []Source {
+	return cached(&o.node, cacheSources, func() []Source {
+		result := o.declaredSources()
+		if len(o.Enums()) == 0 {
+			return result
+		}
+		for _, source := range result {
+			if source.Conn() == "mem:" {
+				return result
+			}
+		}
+		return append(result, o.memorySource())
+	})
+}
+
+func (o *nodeRoot) DefaultSource() Source {
+	sources := o.declaredSources()
+	if len(sources) == 0 {
+		return nil
+	}
+	return sources[0]
+}
+
+func (o *nodeRoot) declaredSources() []Source {
+	return cached(&o.node, cacheDeclaredSources, func() []Source {
+		return declarations[Source](&o.node, "sources")
+	})
+}
+
+func (o *nodeRoot) memorySource() Source {
+	return cached(&o.node, cacheMemorySource, func() Source {
+		names := make(map[string]bool)
+		for _, source := range o.declaredSources() {
+			names[source.Name()] = true
+		}
+		name := "mem"
+		for names[name] {
+			name = "enum_" + name
+		}
+		return o.newChild(js.Object{"name": name, "conn": "mem:"}, "sources")
+	})
+}
+
+func (o *nodeRoot) Lookup(path string) Node {
+	if node := o.nodesByPath[path]; node != nil {
+		return node
+	}
+	return o.attrsByPath[path]
+}
+
+func (o *nodeRoot) AttrByName(name string) Attribute {
+	if attr := o.attrsByPath[name]; attr != nil {
+		return attr
+	}
+	owner, fields, _ := strings.Cut(name, ".")
+	for {
+		field, rest, more := strings.Cut(fields, ".")
+		if !more {
+			return nil
+		}
+		target := o.referencePaths[owner+"."+field]
+		if target == "" {
+			return nil
+		}
+		if attr := o.attrsByPath[target+"."+rest]; attr != nil {
+			return attr
+		}
+		owner, fields = target, rest
+	}
+}
+
+func (o *nodeRoot) buildLookup() {
+	o.nodesByPath = make(map[string]Node)
+	o.attrsByPath = make(map[string]Attribute)
+	o.typesByName = indexTypesByName(o.Types())
+	o.enumsByName = indexTypesByName(o.Enums())
+
+	// Building model children can resolve index attributes and their types.
+	for _, model := range o.Models() {
+		for _, attr := range model.Attrs() {
+			o.attrsByPath[attr.Path()] = attr
+		}
+	}
+
+	var visit func(Node)
+	visit = func(current Node) {
+		path := current.Path()
+		if current.Kind() == KindAttr && current.Parent().Kind() == KindEnum {
+			// Items take precedence over built-in enum fields in generic lookup.
+			o.attrsByPath[path] = current.(Attribute)
+			return
+		}
+		// The model's enum definitions follow its attributes in the walk.
+		if previous := o.nodesByPath[path]; previous != nil &&
+			(current.Kind() != KindEnum || o.attrsByPath[path] != previous) {
+			panic(fmt.Errorf("duplicate metadata path %q", path))
+		}
+		o.nodesByPath[path] = current
+		for _, child := range current.Children() {
+			visit(child)
+		}
+	}
+	visit(o)
+	for _, model := range o.Models() {
+		name := model.SetName()
+		if name == "" {
+			continue
+		}
+		if previous := o.nodesByPath[name]; previous != nil && previous != model {
+			if previous.Kind() == KindModel && previous.(Model).SetName() == name {
+				panic(fmt.Errorf("duplicate set name %q", name))
+			}
+			panic(fmt.Errorf("set name %q conflicts with metadata path %q", name, previous.Path()))
+		}
+		o.nodesByPath[name] = model
+	}
+}
+
+// warm completes the graph before checking relationships. Forward and cyclic
+// model references therefore share the same nodes without recursive parsing.
+func (o *nodeRoot) warm() {
+	o.buildLookup()
+	o.validateStructure()
+	o.warmCache()
+	var visit func(*node)
+	visit = func(current *node) {
+		current.validateStructure()
+		current.warmCache()
+		current.validate()
+		for _, child := range current.Children() {
+			visit(child.(*node))
+		}
+	}
+	for _, child := range o.Children() {
+		visit(child.(*node))
+	}
+	o.indexReferencePaths()
+}
+
+func (o *nodeRoot) warmCache() {
+	o.Children()
+	o.Types()
+}
+
+func (o *nodeRoot) validateStructure() {
+	for _, key := range []string{"types", "kind"} {
+		if o.raw.Has(key) {
+			panic(fmt.Errorf("root.%s is unsupported; use the models/sources format", key))
+		}
+	}
+}

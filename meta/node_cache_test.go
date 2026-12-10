@@ -9,25 +9,25 @@ import (
 func TestParseYAMLWarmsCaches(t *testing.T) {
 	cfg := parseConfig(t, string(testConfigData))
 
-	assertCached(t, cfg, cacheStore, cacheChildren, cacheTypes, cacheAllTypes, cacheEnums, cacheModels, cacheSources)
+	assertCached(t, cfg, cacheChildren, cachePrimitiveTypes, cacheTypes, cacheEnums, cacheModels, cacheSources)
 	assertCached(t, cfg.Lookup("user"), cacheDomains, cacheAttrs, cacheItems, cacheSource)
 	assertCached(t, cfg.Lookup("user.login"), cacheType, cacheDomains)
 	assertCached(t, cfg.Lookup("user.score"), cacheDomains)
-	assertCached(t, cfg.LookupType("user.type"), cacheItems)
+	assertCached(t, cfg.TypeByName("user.type"), cacheItems)
 	assertCached(t, cfg.Lookup("user.id"), cacheType, cacheSource)
 	assertCached(t, cfg.Lookup("user.indexes.login"), cacheAttrs, cacheSource)
 	for _, node := range metadataNodes(t, cfg) {
-		cacheSize := len(node.cache)
+		cacheSize := len(metadataCache(node))
 		node.warmCache()
-		assertEqual(t, len(node.cache), cacheSize)
+		assertEqual(t, len(metadataCache(node)), cacheSize)
 	}
 }
 
 func TestNodeCachesSlices(t *testing.T) {
 	cfg := parseConfig(t, string(testConfigData))
 	assertSameSlice(t, cfg.Children(), cfg.Children())
+	assertSameSlice(t, cfg.PrimitiveTypes(), cfg.PrimitiveTypes())
 	assertSameSlice(t, cfg.Types(), cfg.Types())
-	assertSameSlice(t, cfg.AllTypes(), cfg.AllTypes())
 	assertSameSlice(t, cfg.Enums(), cfg.Enums())
 	assertSameSlice(t, cfg.Domains(), cfg.Domains())
 	assertSameSlice(t, cfg.Models(), cfg.Models())

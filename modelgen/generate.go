@@ -127,10 +127,10 @@ func (d *declaration) obsolete(cfg meta.Config) bool {
 			node := cfg.Lookup(d.call.path)
 			return node == nil || node.Kind() != meta.KindItem || node.Path() != d.call.path || node.Parent().Kind() != meta.KindEnum
 		case "RegisterEnum":
-			enum := cfg.LookupEnum(d.call.path)
-			return enum == nil || len(enum.Items()) > 0
+			enum := cfg.EnumByName(d.call.path)
+			return enum == nil || enum.Path() != d.call.path || len(enum.Items()) > 0
 		case "RegisterModel":
-			return cfg.LookupModel(d.call.path) == nil
+			return cfg.ModelByName(d.call.path) == nil
 		}
 	}
 	return false

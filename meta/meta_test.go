@@ -84,10 +84,15 @@ func rawValue(node Node, path string) js.Value {
 	return value
 }
 
-func metadataNodes(t *testing.T, root Config) []*node {
+type warmableNode interface {
+	Node
+	warmCache()
+}
+
+func metadataNodes(t *testing.T, root Config) []warmableNode {
 	t.Helper()
-	queue := []*node{root.(*node)}
-	seen := make(map[*node]bool)
+	queue := []warmableNode{root.(warmableNode)}
+	seen := make(map[Node]bool)
 	for i := 0; i < len(queue); i++ {
 		current := queue[i]
 		require(t, !seen[current], "duplicate or cyclic child node %q", current.Path())
@@ -96,7 +101,7 @@ func metadataNodes(t *testing.T, root Config) []*node {
 		assertSameNode(t, lookupMetadataNode(root, current), current)
 		for _, child := range current.Children() {
 			assertSameNode(t, child.Parent(), current)
-			queue = append(queue, child.(*node))
+			queue = append(queue, child.(warmableNode))
 		}
 	}
 	return queue
@@ -105,22 +110,29 @@ func metadataNodes(t *testing.T, root Config) []*node {
 func lookupMetadataNode(root Config, node Node) Node {
 	switch node.Kind() {
 	case KindAttr, KindSet:
-		return root.LookupAttr(node.Path())
+		return root.AttrByName(node.Path())
 	case KindEnum:
-		return root.LookupEnum(node.Path())
+		return root.EnumByName(node.Path())
 	case KindModel:
-		return root.LookupModel(node.Path())
+		return root.ModelByName(node.Path())
 	default:
 		return root.Lookup(node.Path())
 	}
 }
 
+func metadataCache(value Node) map[int]any {
+	if root, ok := value.(*nodeRoot); ok {
+		return root.cache
+	}
+	return value.(*node).cache
+}
+
 func assertCached(t *testing.T, value Node, keys ...int) {
 	t.Helper()
-	node := value.(*node)
+	cache := metadataCache(value)
 	for _, key := range keys {
-		_, ok := node.cache[key]
-		require(t, ok, "%s cache does not contain key %d", node.Path(), key)
+		_, ok := cache[key]
+		require(t, ok, "%s cache does not contain key %d", value.Path(), key)
 	}
 }
 

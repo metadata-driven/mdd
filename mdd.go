@@ -39,7 +39,7 @@ func RegisterModel[T any](cfg meta.Config, name string) struct{} {
 	if cfg == nil {
 		panic("mdd: metadata is nil")
 	}
-	model := cfg.LookupModel(name)
+	model := cfg.ModelByName(name)
 	if model == nil {
 		panic(fmt.Errorf("meta: unknown model %q", name))
 	}
@@ -68,8 +68,8 @@ func RegisterEnum[T any](cfg meta.Config, path string) struct{} {
 	if cfg == nil {
 		panic("mdd: metadata is nil")
 	}
-	enum := cfg.LookupEnum(path)
-	if enum == nil {
+	enum := cfg.EnumByName(path)
+	if enum == nil || enum.Path() != path {
 		panic(fmt.Errorf("meta: unknown enum %q", path))
 	}
 	return schemaByConfig(cfg).registerObjectType(enum, reflect.TypeFor[T]())

@@ -17,14 +17,14 @@ func TestParseYAMLCanonical(t *testing.T) {
 	assertEqual(t, cfg.Options().Get("editor").Object().GetStr("theme"), "dark")
 	require(t, cfg.Parent() == nil, "root parent = %v, want nil", cfg.Parent())
 	assertSameNode(t, cfg.Root(), cfg)
-	assertNames(t, cfg.Types(), "id", "bool", "int", "number", "datetime", "string", "binary", "json", "file")
+	assertNames(t, cfg.PrimitiveTypes(), "id", "bool", "int", "number", "datetime", "string", "binary", "json", "file")
 	assertNames(t, cfg.Domains(), "shop", "game")
 	assertNames(t, cfg.Models(), "user", "session", "order", "host")
 	assertNames(t, cfg.Sources(), "db1", "db2", "realtime", "files", "search", "mem")
-	assertNames(t, cfg.AllTypes(), "id", "bool", "int", "number", "datetime", "string", "binary", "json", "file",
+	assertNames(t, cfg.Types(), "id", "bool", "int", "number", "datetime", "string", "binary", "json", "file",
 		"user", "session", "order", "host", "type", "permissions", "status", "currency")
 	assertEqual(t, len(cfg.Children()), 21)
-	assertEqual(t, cfg.Types()[0].Title(), "ID")
+	assertEqual(t, cfg.PrimitiveTypes()[0].Title(), "ID")
 
 	user := lookupNodeKind(t, cfg, "user", KindModel)
 	assertNode(t, user, KindModel, "user", "user")
@@ -65,7 +65,7 @@ func TestParseYAMLAttributeDomains(t *testing.T) {
 		{"order.amount", []string{"shop"}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			attr := cfg.LookupAttr(tc.path)
+			attr := cfg.AttrByName(tc.path)
 			domains := attr.Domains()
 			assertNames(t, domains, tc.domains...)
 			for _, domain := range domains {
@@ -98,7 +98,7 @@ func TestParseYAMLTypesAndReferences(t *testing.T) {
 		{path: "session.payload", expression: "binary", target: "types.binary", storage: "types.binary"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			attr := cfg.LookupAttr(tc.path)
+			attr := cfg.AttrByName(tc.path)
 			typeInfo := attr.Type()
 			assertEqual(t, typeInfo.Expr, tc.expression)
 			assertSameNode(t, typeInfo.Target, cfg.Lookup(tc.target))
@@ -124,7 +124,7 @@ func TestParseYAMLTypesAndReferences(t *testing.T) {
 		assertSameNode(t, id.Type().Target, cfg.Lookup("types.id"))
 	}
 
-	userType := cfg.LookupType("user.type").(Enum)
+	userType := cfg.TypeByName("user.type").(Enum)
 	assertNode(t, userType, KindEnum, "type", "user.type")
 	assertNames(t, userType.Items(), "admin", "user", "guest")
 	admin := lookupNodeKind(t, cfg, "user.type.admin", KindItem)
@@ -203,7 +203,7 @@ func TestParseYAMLSourcesAndIndexes(t *testing.T) {
 			assertNames(t, index.Attrs(), tc.attrs...)
 			assertSameNode(t, index.Source(), cfg.Lookup("sources."+tc.source))
 			for _, attr := range index.Attrs() {
-				assertSameNode(t, attr, cfg.LookupAttr("user."+attr.Name()))
+				assertSameNode(t, attr, cfg.AttrByName("user."+attr.Name()))
 			}
 		})
 	}
@@ -265,7 +265,7 @@ models:
 
 func TestParseYAMLKeepsRawValuesAndTemplates(t *testing.T) {
 	cfg := parseConfig(t, string(testConfigData))
-	user := cfg.LookupModel("user")
+	user := cfg.ModelByName("user")
 	assertEqual(t, user.ToTitle(), "{{login}}")
 	assertEqual(t, user.ToIcon(), "{{type.icon}}")
 	assertEqual(t, user.ToDescription(), "{{UID}} @{{login}} ({{display_name}})")
@@ -319,7 +319,7 @@ models:
 	assertSameNode(t, lookupNode(t, cfg, "person.last_note").Type().Target, note)
 	assertEqual(t, lookupNode(t, cfg, "person.last_note").Type().Primitive.Name(), TypeID)
 	assertNames(t, lookupNode(t, cfg, "person").Attrs(), "last_note", "id")
-	assertEqual(t, cfg.LookupModel("summary").SetName(), "summary")
+	assertEqual(t, cfg.ModelByName("summary").SetName(), "summary")
 	assertEqual(t, lookupNode(t, cfg, "summary.id").Type().PrimitiveTypeName(), TypeID)
 	assertEqual(t, lookupNode(t, cfg, "summary.amount").Type().Precision, 0)
 	assertEqual(t, lookupNode(t, cfg, "summary.amount").Type().Scale, 0)
@@ -389,37 +389,37 @@ enums:
     items: [{name: created}, {name: done, id: 10}]
 `)
 	assertNames(t, cfg.Enums(), "status", "type", "permissions")
-	status := cfg.LookupEnum("status")
+	status := cfg.EnumByName("status")
 	assertNode(t, status, KindEnum, "status", "status")
 	assertSameNode(t, status.Parent(), cfg)
-	assertSameNode(t, cfg.LookupType("status"), status)
+	assertSameNode(t, cfg.TypeByName("status"), status)
 	assertNames(t, status.Items(), "created", "done")
 	assertEqual(t, status.Items()[0].ItemID(), any(uint64(1)))
 	assertEqual(t, status.Items()[1].ItemID(), any(10))
 	assertSameNode(t, cfg.Lookup("status.done"), status.Items()[1])
 	assertEqual(t, status.Items()[1].Source().Conn(), "mem:")
-	assertSameNode(t, cfg.LookupAttr("order.status").Type().Target, status)
-	history := cfg.LookupAttr("order.history").Type()
+	assertSameNode(t, cfg.AttrByName("order.status").Type().Target, status)
+	history := cfg.AttrByName("order.history").Type()
 	assertSameNode(t, history.Target, status)
 	assertEqual(t, history.Collection, true)
 
-	accountType := cfg.LookupEnum("user.type")
+	accountType := cfg.EnumByName("user.type")
 	assertNode(t, accountType, KindEnum, "type", "user.type")
-	assertSameNode(t, accountType.Parent(), cfg.LookupModel("user"))
+	assertSameNode(t, accountType.Parent(), cfg.ModelByName("user"))
 	assertSameNode(t, cfg.Lookup("user.type"), accountType)
-	assertSameNode(t, cfg.LookupAttr("order.valid_for").Type().Target, accountType)
+	assertSameNode(t, cfg.AttrByName("order.valid_for").Type().Target, accountType)
 	assertSameNode(t, cfg.Lookup("user.type.admin"), accountType.Items()[0])
 	assertEqual(t, accountType.Title(), "Account types")
 	assertEqual(t, accountType.Description(), "Account categories")
 	assertEqual(t, accountType.Icon(), "account")
 	assertEqual(t, accountType.Options().GetStr("list"), "compact")
-	typeAttr := cfg.LookupAttr("user.type")
+	typeAttr := cfg.AttrByName("user.type")
 	assertNode(t, typeAttr, KindAttr, "type", "user.type")
 	assertSameNode(t, typeAttr.Type().Target, accountType)
 	assertEqual(t, typeAttr.Title(), "Current type")
-	permissions := cfg.LookupAttr("user.permissions").Type()
+	permissions := cfg.AttrByName("user.permissions").Type()
 	assertEqual(t, permissions.Expr, "user.permissions[]")
-	assertSameNode(t, permissions.Target, cfg.LookupEnum("user.permissions"))
+	assertSameNode(t, permissions.Target, cfg.EnumByName("user.permissions"))
 	metadataNodes(t, cfg)
 }
 
@@ -442,7 +442,7 @@ models:
         items:
           - name: set
 sources: `+tc.sources)
-			status := cfg.LookupType("user.status").(Enum)
+			status := cfg.TypeByName("user.status").(Enum)
 			assertNode(t, cfg.Lookup("user.status.set"), KindItem, "set", "user.status.set")
 			require(t, cfg.Lookup("set<user.status>") == nil, "enum created a set metadata node")
 			assertEqual(t, status.Items()[0].Source().Name(), tc.sourceName)
@@ -453,8 +453,8 @@ sources: `+tc.sources)
 			} else {
 				assertSameNode(t, cfg.DefaultSource(), cfg.Lookup("sources."+tc.defaultSource))
 			}
-			assertSameNode(t, cfg.LookupModel("user").Source(), cfg.DefaultSource())
-			assertSameNode(t, cfg.LookupAttr("user.status").Source(), cfg.DefaultSource())
+			assertSameNode(t, cfg.ModelByName("user").Source(), cfg.DefaultSource())
+			assertSameNode(t, cfg.AttrByName("user.status").Source(), cfg.DefaultSource())
 		})
 	}
 }
