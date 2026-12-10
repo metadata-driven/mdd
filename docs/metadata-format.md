@@ -34,6 +34,7 @@ title: My Test App
 description: Comprehensive metadata configuration example
 icon: 🧩
 
+vars: {}
 domains: []
 enums: []
 models: []
@@ -48,6 +49,7 @@ sources: []
 | `description` | Optional application description. |
 | `icon` | Optional application icon. |
 | `options` | Optional application settings as defined in [Common metadata object](#common-metadata-object). |
+| `vars` | Optional mapping of application-defined variables. |
 | `domains` | Optional logical classifications referenced by models and attributes. |
 | `enums` | Ordered root enum declarations. |
 | `models` | Ordered model declarations; this section exists only at the document root. |
@@ -62,6 +64,10 @@ The Go parser defaults to format version `1.0` and accepts any `1.x` version.
 The value may be an unquoted scalar or a quoted string in `major.minor` form.
 `Config.Version()` returns the effective version as a string, preserving values
 such as `"1.10"` exactly.
+
+`Config.Vars()` returns the top-level `vars` mapping as a `js.Object`, or `nil`
+if `vars` is omitted or `null`. Values may be scalars, sequences, or nested
+mappings with string keys.
 
 ## Common metadata object
 

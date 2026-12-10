@@ -7,6 +7,10 @@ options:
   editor:
     theme: dark
 
+vars:
+  secret: example-secret
+  apiKey: example-key
+
 domains:
   - name: shop
     title: Shop

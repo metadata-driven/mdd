@@ -12,6 +12,7 @@ import (
 type nodeRoot struct {
 	node
 
+	vars           js.Object
 	nodesByPath    map[string]Node
 	attrsByPath    map[string]Attribute
 	typesByName    map[string]Node
@@ -25,6 +26,7 @@ var _ Config = (*nodeRoot)(nil)
 func newRootNode(raw js.Object) *nodeRoot {
 	result := &nodeRoot{
 		node:          node{raw: raw, section: "root"},
+		vars:          optionalMap(raw, "vars", "root.vars"),
 		modelByGoType: make(map[reflect.Type]*node),
 	}
 	result.root = result
@@ -34,6 +36,7 @@ func newRootNode(raw js.Object) *nodeRoot {
 }
 
 func (o *nodeRoot) Version() string { return o.raw.GetStr("version") }
+func (o *nodeRoot) Vars() js.Object { return o.vars }
 
 func (o *nodeRoot) Children() []Node {
 	return cached(&o.node, cacheChildren, func() []Node {

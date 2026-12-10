@@ -81,6 +81,8 @@ type Config interface {
 
 	// Version returns the metadata format version, defaulting to CurrentVersion.
 	Version() string
+	// Vars returns application-defined variables, or nil if vars is omitted or null.
+	Vars() js.Object
 
 	// Types returns primitive types, models, and enums, in that order.
 	Types() []Node
