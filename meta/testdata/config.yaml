@@ -54,6 +54,7 @@ models:
           - name: login
             title: Login
             type: string(25)
+            required: true
             index: regular
 
           - name: display_name
@@ -113,6 +114,7 @@ models:
       - name: tags
         title: Tags
         type: string[]
+        multiline: true
         domains: []
 
       - name: type

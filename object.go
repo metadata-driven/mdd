@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/metadata-driven/mdd/driver"
 	"github.com/metadata-driven/mdd/meta"
@@ -531,6 +532,12 @@ func (o *object) castValue(attr *metaAttribute, value any) any {
 	info := attr.Type()
 	if !info.Collection {
 		result := driver.Cast(value, attr.column.Type, false)
+		if attr.column.Type == driver.TypeString && info.Length > 0 {
+			if size := utf8.RuneCountInString(result.(string)); size > info.Length {
+				panic(NewHTTPError(http.StatusUnprocessableEntity,
+					fmt.Sprintf("mdd: %s has %d characters, maximum is %d", attr.Path(), size, info.Length)))
+			}
+		}
 		if data, ok := result.([]byte); ok && info.Length > 0 && len(data) > info.Length {
 			panic(NewHTTPError(http.StatusUnprocessableEntity,
 				fmt.Sprintf("mdd: %s has %d bytes, maximum is %d", attr.Path(), len(data), info.Length)))

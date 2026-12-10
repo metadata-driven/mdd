@@ -434,7 +434,13 @@ attrs:
   - name: login
     title: Login
     type: string(25)
+    required: true
     index: regular
+
+  - name: bio
+    title: Biography
+    type: string
+    multiline: true
 ```
 
 ### Attribute fields
@@ -442,9 +448,11 @@ attrs:
 | Field | Meaning |
 | --- | --- |
 | Common fields | Attribute identity and presentation. |
-| `type` | Complete value type expression. |
+| `type` | Complete value type expression. Defaults to `string(255)` when omitted or `null`. Use `string` to leave the length unspecified. |
 | `format` | Optional type-specific input and display pattern. |
 | `unit` | Optional trailing-unit presentation. |
+| `multiline` | Optional boolean. Uses a multiline control such as a `textarea` for a text input. Defaults to `false`. |
+| `required` | Optional boolean. Requires a nonempty value when the input is submitted. Defaults to `true` for attributes in a unique index and to `false` otherwise. |
 | `source` | Authoritative source override. |
 | `domains` | Optional domain name or ordered list of names. Defaults to the model declaration's domains. |
 | `index` | Shorthand single-attribute index type (`regular`, `unique`, or `fulltext`). |
@@ -467,6 +475,18 @@ An attribute uses the same presentation fields directly. In a generated input,
 floating label. `description` is supporting or help text, `icon` is the leading
 adornment, and `unit` is the trailing adornment (the right side in a
 left-to-right interface).
+
+`multiline: true` allows line breaks in text inputs for strings, JSON, and
+collections edited as JSON. Specialized controls such as reference and file
+pickers retain their usual behavior. The attribute keeps its declared type and
+length.
+
+`required: true` makes an editor reject an empty submitted value, including
+missing values, whitespace-only text, empty collections or JSON objects, empty
+files, and unselected references. Boolean `false` and numeric zero are valid
+values. The default applies to each attribute in a unique index, including an
+index declared with `index: unique` and a compound unique index. An explicit
+`required: false` allows empty input while the index still enforces uniqueness.
 
 ```yaml
 - name: currency

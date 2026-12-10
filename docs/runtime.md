@@ -550,10 +550,11 @@ target, and a reference uses the registered concrete Go type when available.
 `NewSet[T]` requires a registered model type.
 
 `mdd.SetAttr` updates an attribute and returns the same model, so typed model
-setters can be chained. See [Transactions](#transactions) for when setters
-write to storage. Reading an attribute of a new object without an ID returns
-nil when the attribute has not been set. Reading a buffered file attribute of
-a saved object flushes it before returning a reader.
+setters can be chained. Assigning a scalar string beyond its declared character
+limit returns HTTP 422 through `Execute`. See [Transactions](#transactions) for
+when setters write to storage. Reading an attribute of a new object without an ID
+returns nil when the attribute has not been set. Reading a buffered file
+attribute of a saved object flushes it before returning a reader.
 
 During a flush, pending non-file changes are merged into the object's cache.
 File changes are read back from the driver. The cache retains the values sent

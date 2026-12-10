@@ -105,6 +105,18 @@ func optionalString(parent js.Object, key, location string) string {
 	return scalarString(parent[key], location)
 }
 
+func optionalBool(parent js.Object, key, location string) bool {
+	value, exists := parent[key]
+	if !exists {
+		return false
+	}
+	result, ok := value.(bool)
+	if !ok {
+		panic(fmt.Errorf("%s must be a boolean", location))
+	}
+	return result
+}
+
 func scalarString(value any, location string) string {
 	result, ok := value.(string)
 	if !ok {

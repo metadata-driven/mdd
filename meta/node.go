@@ -28,6 +28,8 @@ type node struct {
 	conn          string
 	lookupQuery   string
 	unit          string
+	multiline     bool
+	required      bool
 	model         string
 	modelType     reflect.Type
 	set           string
@@ -102,6 +104,8 @@ func (o *node) Icon() string        { return o.icon }
 func (o *node) Conn() string        { return o.conn }
 func (o *node) LookupQuery() string { return o.lookupQuery }
 func (o *node) Unit() string        { return o.unit }
+func (o *node) Multiline() bool     { return o.multiline }
+func (o *node) Required() bool      { return o.required }
 func (o *node) Model() string       { return o.model }
 func (o *node) Version() string     { return o.raw.GetStr("version") }
 
@@ -173,7 +177,7 @@ func (o *node) initialize(inlineEnum bool) {
 		o.path = o.parent.path + "." + o.section + "." + o.name
 	}
 	if o.section == "attrs" {
-		o.parsedType = valueType{name: TypeString}
+		o.parsedType = valueType{name: TypeString, length: 255}
 		if o.raw.Has("type") && !o.raw.Get("type").IsNull() {
 			o.parsedType = parseValueType(optionalString(o.raw, "type", o.path+".type"))
 		}
@@ -241,6 +245,8 @@ func (o *node) initialize(inlineEnum bool) {
 	case "attrs":
 		o.lookupQuery = o.text("lookup")
 		o.unit = o.text("unit")
+		o.multiline = optionalBool(o.raw, "multiline", o.path+".multiline")
+		o.required = optionalBool(o.raw, "required", o.path+".required")
 		if o.raw.Has("indexed") {
 			panic(fmt.Errorf("%s.indexed is unsupported (use index: regular or remove the field)", o.path))
 		}
@@ -847,8 +853,16 @@ func (o *node) warmCache() {
 	case KindItem:
 		o.Source()
 	case KindIndex:
-		o.Attrs()
+		attrs := o.Attrs()
 		o.Source()
+		if o.IndexType() == IndexTypeUnique {
+			for _, attr := range attrs {
+				field := attr.(*node)
+				if !field.raw.Has("required") {
+					field.required = true
+				}
+			}
+		}
 	case KindGroup:
 		o.Attrs()
 		o.Source()

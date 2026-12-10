@@ -47,26 +47,29 @@ type Config interface {
 	// Version returns the document's format version or the parser's current version.
 	Version() string
 
-	// LookupType resolves a base name used in a type expression.
-	LookupType(name string) Node
-	// LookupModel returns the model with the given canonical name, or nil.
-	LookupModel(name string) Model
-	LookupEnum(path string) Enum
-	// LookupAttr finds an attribute by its canonical metadata path.
-	LookupAttr(path string) Attribute
-	Types() []Primitive
-	AllTypes() []Node
-	Enums() []Enum
 	Domains() []Domain
-	Models() []Model
 	Sources() []Source
 	// DefaultSource returns the first declared source, or nil when none are declared.
 	DefaultSource() Source
 
+	Types() []Primitive
+	AllTypes() []Node
+	// LookupType resolves a base name used in a type expression.
+	LookupType(name string) Node
+
+	Enums() []Enum
+	EnumByType(typ reflect.Type) Enum
+	LookupEnum(path string) Enum
+
+	Models() []Model
 	// ModelByType returns the model for a uniquely registered Go type,
 	// or nil if there is no unique match.
 	ModelByType(typ reflect.Type) Model
-	EnumByType(typ reflect.Type) Enum
+	// LookupModel returns the model with the given canonical name, or nil.
+	LookupModel(name string) Model
+
+	// LookupAttr finds an attribute by its canonical metadata path.
+	LookupAttr(path string) Attribute
 }
 
 type Domain interface {
@@ -117,6 +120,9 @@ type Source interface {
 type Attribute interface {
 	Node
 	Type() TypeInfo
+	// Required reports whether the attribute requires a nonempty input value.
+	// When omitted, the setting defaults to whether the attribute belongs to a unique index.
+	Required() bool
 	// Unit returns the declared unit text or template expression.
 	Unit() string
 	// Domains returns the attribute's effective domains in declaration order.
@@ -127,6 +133,8 @@ type Attribute interface {
 	LookupQuery() string
 	Source() Source
 	Model() string
+	// Multiline reports whether the attribute requests a multiline text input.
+	Multiline() bool
 }
 
 // Group describes a presentation and storage grouping of model attributes.
