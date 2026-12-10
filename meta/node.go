@@ -52,7 +52,6 @@ var (
 	_ Attribute = (*node)(nil)
 	_ Group     = (*node)(nil)
 	_ Enum      = (*node)(nil)
-	_ Set       = (*node)(nil)
 	_ Item      = (*node)(nil)
 	_ Index     = (*node)(nil)
 )
@@ -651,6 +650,14 @@ func (o *node) Type() TypeInfo {
 		}
 		return result
 	})
+}
+
+func (o *node) Enum() Enum {
+	target := o.Type().Target
+	if target != nil && target.Kind() == KindEnum {
+		return target.(Enum)
+	}
+	return nil
 }
 
 func (o *node) Query() string {

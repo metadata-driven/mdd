@@ -72,15 +72,15 @@ const (
 type Config interface {
 	Node
 
-	// Version returns the metadata format version, defaulting to CurrentVersion.
-	Version() string
-
-	// Domains returns the declared domains in document order.
-	Domains() []Domain
 	// Sources returns the declared sources, with an in-memory source for enums when needed.
 	Sources() []Source
 	// DefaultSource returns the first declared source, or nil if none is declared.
 	DefaultSource() Source
+	// Domains returns the declared domains in document order.
+	Domains() []Domain
+
+	// Version returns the metadata format version, defaulting to CurrentVersion.
+	Version() string
 
 	// Types returns primitive types, models, and enums, in that order.
 	Types() []Node
@@ -130,6 +130,11 @@ type Source interface {
 type Model interface {
 	Node
 
+	// Source returns the model's effective storage source, or nil if none is available.
+	Source() Source
+	// Domains returns the model's domains in declaration order.
+	Domains() []Domain
+
 	// ModelType returns the registered Go struct type, or nil if none is registered.
 	ModelType() reflect.Type
 	// Register binds a Go struct type during sequential configuration setup.
@@ -156,11 +161,6 @@ type Model interface {
 	Indexes() []Index
 	// Items returns the predefined items in declaration order.
 	Items() []Item
-
-	// Domains returns the model's domains in declaration order.
-	Domains() []Domain
-	// Source returns the model's effective storage source, or nil if none is available.
-	Source() Source
 }
 
 // Enum describes an enumeration and its allowed values.
@@ -180,10 +180,17 @@ type Enum interface {
 type Attribute interface {
 	Node
 
+	// Source returns the attribute's effective storage source, or nil if none is available.
+	Source() Source
+	// Domains returns the attribute's effective domains in declaration order.
+	Domains() []Domain
+
 	// Model returns the enclosing model's name, or an empty string if there is none.
 	Model() string
 	// Type returns the resolved value type and its cardinality.
 	Type() TypeInfo
+	// Enum returns the enumeration used by the attribute's values, or nil.
+	Enum() Enum
 
 	// Required reports whether the attribute requires a nonempty input value.
 	// When omitted, the setting defaults to whether the attribute belongs to a unique index.
@@ -200,31 +207,25 @@ type Attribute interface {
 	Query() string
 	// LookupQuery returns the declared query expression for reference candidates.
 	LookupQuery() string
-
-	// Domains returns the attribute's effective domains in declaration order.
-	Domains() []Domain
-	// Source returns the attribute's effective storage source, or nil if none is available.
-	Source() Source
-}
-
-// Set describes an attribute that produces a queryable result.
-type Set interface {
-	Attribute
 }
 
 // Group describes a presentation and storage grouping of model attributes.
 type Group interface {
 	Node
 
-	// Attrs returns the attributes in the group in declaration order.
-	Attrs() []Attribute
 	// Source returns the group's effective source, inherited from the model if omitted.
 	Source() Source
+
+	// Attrs returns the attributes in the group in declaration order.
+	Attrs() []Attribute
 }
 
 // Item describes a predefined model item or an enum value.
 type Item interface {
 	Node
+
+	// Source returns the storage source inherited from the enclosing model or enum.
+	Source() Source
 
 	// Model returns the enclosing model's name, or an empty string if there is none.
 	Model() string
@@ -232,20 +233,19 @@ type Item interface {
 	ItemID() any
 	// Data returns the item's declared data.
 	Data() js.Object
-	// Source returns the storage source inherited from the enclosing model or enum.
-	Source() Source
 }
 
 // Index describes the attributes and storage source of a model index.
 type Index interface {
 	Node
 
+	// Source returns the index's effective storage source, or nil if none is available.
+	Source() Source
+
 	// Attrs returns the indexed attributes in index order.
 	Attrs() []Attribute
 	// IndexType returns the kind of index.
 	IndexType() IndexType
-	// Source returns the index's effective storage source, or nil if none is available.
-	Source() Source
 }
 
 // IndexType describes how an index organizes its attributes.

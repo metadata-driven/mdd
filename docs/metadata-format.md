@@ -827,6 +827,9 @@ takes precedence. A short name selects the first match in `Types()` or
 `Enums()` order. Root enums precede model-scoped enums, which follow model
 declaration order. YAML references to model-scoped enums use the full path.
 
+`Attribute.Enum()` returns the enumeration used by a scalar or collection
+attribute. It returns `nil` for other attribute types.
+
 `AttrByName` also follows attribute references. If `user.orders` targets
 `order`, then `user.orders.account`, `user.order.account`, and `order.account`
 resolve to the same attribute. A declared field takes precedence over an
