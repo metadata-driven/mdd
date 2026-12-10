@@ -71,6 +71,25 @@ func (o *nodeRoot) Types() []Node {
 	})
 }
 
+func (o *nodeRoot) TypeByName(name string) Node {
+	return o.typesByName[name]
+}
+
+func (o *nodeRoot) typeByReference(name string) Node {
+	typ := o.TypeByName(name)
+	if typ == nil {
+		return nil
+	}
+	canonical := typ.Path()
+	if typ.Kind() == KindType {
+		canonical = typ.Name()
+	}
+	if canonical == name {
+		return typ
+	}
+	return nil
+}
+
 func (o *nodeRoot) Enums() []Enum {
 	return cached(&o.node, cacheEnums, func() []Enum {
 		result := o.localEnums()
@@ -81,10 +100,35 @@ func (o *nodeRoot) Enums() []Enum {
 	})
 }
 
+func (o *nodeRoot) EnumByType(typ reflect.Type) Enum {
+	if enum := o.modelByGoType[typ]; enum != nil && enum.kind == KindEnum {
+		return enum
+	}
+	return nil
+}
+
+func (o *nodeRoot) EnumByName(name string) Enum {
+	return o.enumsByName[name]
+}
+
 func (o *nodeRoot) Models() []Model {
 	return cached(&o.node, cacheModels, func() []Model {
 		return declarations[Model](&o.node, "models")
 	})
+}
+
+func (o *nodeRoot) ModelByType(typ reflect.Type) Model {
+	if model := o.modelByGoType[typ]; model != nil && model.kind == KindModel {
+		return model
+	}
+	return nil
+}
+
+func (o *nodeRoot) ModelByName(name string) Model {
+	if model := o.TypeByName(name); model != nil && model.Kind() == KindModel {
+		return model.(Model)
+	}
+	return nil
 }
 
 func (o *nodeRoot) Sources() []Source {
@@ -202,6 +246,41 @@ func (o *nodeRoot) buildLookup() {
 			panic(fmt.Errorf("set name %q conflicts with metadata path %q", name, previous.Path()))
 		}
 		o.nodesByPath[name] = model
+	}
+}
+
+func indexTypesByName[T Node](types []T) map[string]T {
+	byName := make(map[string]T, len(types))
+	for _, typ := range types {
+		name := typ.Name()
+		if _, exists := byName[name]; !exists {
+			byName[name] = typ
+		}
+	}
+	// Exact paths and primitive names take precedence over short aliases.
+	for _, typ := range types {
+		byName[typ.Path()] = typ
+		if typ.Kind() == KindType {
+			byName[typ.Name()] = typ
+		}
+	}
+	return byName
+}
+
+func (o *nodeRoot) indexReferencePaths() {
+	o.referencePaths = make(map[string]string)
+	for path, attr := range o.attrsByPath {
+		typ := attr.Type()
+		if !typ.IsReference() {
+			continue
+		}
+		o.referencePaths[path] = typ.Target.Path()
+		if typ.Target.Kind() == KindModel {
+			alias := attr.Parent().Path() + "." + typ.Target.Name()
+			if o.attrsByPath[alias] == nil {
+				o.referencePaths[alias] = typ.Target.Path()
+			}
+		}
 	}
 }
 

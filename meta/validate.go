@@ -19,68 +19,6 @@ var (
 	}
 )
 
-// validate checks relationships after accessors have resolved and cached them.
-func (o *node) validate() {
-	switch o.section {
-	case "models":
-		o.validateItems()
-	case "attrs":
-		o.validateAttribute()
-	}
-}
-
-func (o *node) validateAttribute() {
-	for _, key := range []string{"multiple", "type_kind", "is_collection"} {
-		if o.raw.Has(key) {
-			panic(fmt.Errorf("%s.%s: cardinality must be expressed in type", o.Path(), key))
-		}
-	}
-	if o.raw.Has("items") && !o.parsedType.isEnum {
-		panic(fmt.Errorf("%s.items is allowed only on enum or enum[] declarations", o.Path()))
-	}
-	typeInfo := o.Type()
-	if typeInfo.Collection && typeInfo.Target != nil && typeInfo.Target.Kind() == KindType {
-		switch typeInfo.Target.Name() {
-		case TypeBool, TypeJSON, TypeFile:
-			panic(fmt.Errorf("%s: %s attributes cannot be collections", o.Path(), typeInfo.Target.Name()))
-		}
-	}
-	if o.raw.Has("query") && o.raw["query"] != nil && !typeInfo.Set {
-		panic(fmt.Errorf("%s.query requires a set<T> attribute", o.Path()))
-	}
-	if typeInfo.Target.Kind() == KindModel && !typeInfo.Set && typeInfo.Primitive == nil {
-		panic(fmt.Errorf("%s: referenced model %q has no scalar identifier", o.Path(), typeInfo.Target.Path()))
-	}
-	if o.raw.Has("lookup") && o.raw["lookup"] != nil {
-		if !typeInfo.IsReference() || typeInfo.Set {
-			panic(fmt.Errorf("%s.lookup requires a model or enum reference", o.Path()))
-		}
-	}
-}
-
-func (o *node) validateItems() {
-	attrs := make(map[string]Attribute, len(o.Attrs()))
-	for _, attr := range o.Attrs() {
-		attrs[attr.Name()] = attr
-	}
-	id := attrs["id"]
-	for _, item := range o.Items() {
-		if id != nil {
-			validationAttributeValue(id, item.ItemID(), item.Path()+".id")
-		} else if item.Raw().Has("id") {
-			panic(fmt.Errorf("%s.id: model %q has no identifier", item.Path(), o.Path()))
-		}
-		data := item.Data()
-		for _, key := range data.Keys() {
-			attr := attrs[key]
-			if attr == nil {
-				panic(fmt.Errorf("%s.data.%s: unknown attribute of model %q", item.Path(), key, o.Path()))
-			}
-			validationAttributeValue(attr, data[key], item.Path()+".data."+key)
-		}
-	}
-}
-
 func validationAttributeValue(attr Attribute, value any, location string) {
 	typeInfo := attr.Type()
 	if typeInfo.Set {
