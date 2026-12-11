@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/metadata-driven/mdd/driver"
+	"github.com/metadata-driven/mdd/driver/internal/atomicfile"
+	"github.com/metadata-driven/mdd/driver/internal/rename"
 	"github.com/metadata-driven/mdd/driver/mem"
 )
 
@@ -30,10 +32,9 @@ func Open(schema *driver.Database, codec Codec) (driver.Connection, error) {
 	if err := mem.ValidateIndexes(schema); err != nil {
 		return nil, fmt.Errorf("filedb: %w", err)
 	}
-	for _, table := range schema.Tables {
-		if table == nil {
-			return nil, errors.New("filedb: invalid table")
-		}
+	plan, err := rename.Build(schema, nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("filedb: %w", err)
 	}
 	path, err := filePath(schema.Connection)
 	if err != nil {
@@ -44,15 +45,19 @@ func Open(schema *driver.Database, codec Codec) (driver.Connection, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("filedb: read %q: %w", path, err)
 	}
+	changed := false
 	if err == nil {
 		var document map[string]any
 		if err = codec.Unmarshal(content, &document); err != nil {
 			return nil, fmt.Errorf("filedb: decode %q: %w", path, err)
 		}
+		changed, err = renameDocument(document, plan)
+		if err != nil {
+			return nil, fmt.Errorf("filedb: %q: %w", path, err)
+		}
 		if err = decode(schema, document, snapshot); err != nil {
 			return nil, fmt.Errorf("filedb: decode %q: %w", path, err)
 		}
-		changed := false
 		for _, table := range schema.Tables {
 			for _, row := range snapshot.Tables[table.Name] {
 				for _, col := range table.Columns {
@@ -63,21 +68,8 @@ func Open(schema *driver.Database, codec Codec) (driver.Connection, error) {
 				}
 			}
 		}
-		if changed {
-			document, err := encode(schema, snapshot)
-			if err != nil {
-				return nil, err
-			}
-			data, err := codec.Marshal(document)
-			if err != nil {
-				return nil, fmt.Errorf("filedb: encode: %w", err)
-			}
-			if err = writeFile(path, data); err != nil {
-				return nil, err
-			}
-		}
 	}
-	return mem.NewConnection(schema, snapshot, func(snapshot *mem.Snapshot) error {
+	save := func(snapshot *mem.Snapshot) error {
 		document, err := encode(schema, snapshot)
 		if err != nil {
 			return err
@@ -86,8 +78,47 @@ func Open(schema *driver.Database, codec Codec) (driver.Connection, error) {
 		if err != nil {
 			return fmt.Errorf("filedb: encode: %w", err)
 		}
-		return writeFile(path, data)
-	})
+		if err = atomicfile.Write(path, data); err != nil {
+			return fmt.Errorf("filedb: write %q: %w", path, err)
+		}
+		return nil
+	}
+	conn, err := mem.NewConnection(schema, snapshot, save)
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		if err = save(snapshot); err != nil {
+			conn.Close()
+			return nil, err
+		}
+	}
+	return conn, nil
+}
+
+func renameDocument(document map[string]any, plan rename.Plan) (bool, error) {
+	changed := false
+	for _, pair := range plan.Tables {
+		moved, err := rename.Move(document, pair)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || moved
+	}
+	for table, pairs := range plan.Columns {
+		records, _ := document[table].([]any)
+		for _, value := range records {
+			record, _ := value.(map[string]any)
+			for _, pair := range pairs {
+				moved, err := rename.Move(record, pair)
+				if err != nil {
+					return false, fmt.Errorf("table %q, record %v: %w", table, record["id"], err)
+				}
+				changed = changed || moved
+			}
+		}
+	}
+	return changed, nil
 }
 
 func filePath(connection string) (string, error) {
@@ -239,12 +270,6 @@ func encode(schema *driver.Database, snapshot *mem.Snapshot) (map[string]any, er
 		doc[name] = records
 	}
 	return doc, nil
-}
-func writeFile(path string, data []byte) error {
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		return fmt.Errorf("filedb: write %q: %w", path, err)
-	}
-	return nil
 }
 
 // Normalize converts YAML maps to maps with string keys recursively.

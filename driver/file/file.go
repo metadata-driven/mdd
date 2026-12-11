@@ -21,7 +21,9 @@ import (
 	"time"
 
 	"github.com/metadata-driven/mdd/driver"
+	"github.com/metadata-driven/mdd/driver/internal/atomicfile"
 	"github.com/metadata-driven/mdd/driver/internal/query"
+	"github.com/metadata-driven/mdd/driver/internal/rename"
 	"github.com/metadata-driven/mdd/driver/mem"
 )
 
@@ -95,26 +97,35 @@ func open(schema *driver.Database) (driver.Connection, error) {
 		return nil, err
 	}
 	for _, table := range schema.Tables {
-		if table == nil || !safeName(table.Name) {
+		if table == nil || !safeName(table.Name) || table.PreviousName != "" && !safeName(table.PreviousName) {
 			return nil, errors.New("file: invalid table name")
 		}
 		for _, col := range table.Columns {
-			if col == nil || !safeName(col.Name) || col.Name == "id" {
+			if col == nil || !safeName(col.Name) || col.Name == "id" || col.PreviousName != "" && !safeName(col.PreviousName) {
 				return nil, fmt.Errorf("file: invalid column in %s", table.Name)
 			}
 		}
+	}
+	plan, err := rename.Build(schema, nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("file: %w", err)
 	}
 	if err = os.MkdirAll(root, 0700); err != nil {
 		return nil, err
 	}
 	c := &Connection{root: root, schema: schema}
-	snapshot, err := c.load()
+	var changes migration
+	snapshot, err := c.load(plan, &changes)
 	if err != nil {
 		return nil, err
 	}
 	c.memory, err = mem.NewConnection(schema, snapshot, nil)
 	if err != nil {
 		return nil, err
+	}
+	if err = changes.apply(); err != nil {
+		c.memory.Close()
+		return nil, fmt.Errorf("file: migrate: %w", err)
 	}
 	return c, nil
 }
@@ -136,12 +147,23 @@ func (c *Connection) OpenTransaction(ctx context.Context) (driver.Transaction, e
 func (c *Connection) recordDir(table string, id uint64) string {
 	return filepath.Join(c.root, table, strconv.FormatUint(id/1000000, 10), strconv.FormatUint(id/1000%1000, 10), strconv.FormatUint(id, 10))
 }
-func (c *Connection) load() (*mem.Snapshot, error) {
+func (c *Connection) load(plan rename.Plan, changes *migration) (*mem.Snapshot, error) {
 	snapshot := &mem.Snapshot{Tables: map[string]map[uint64]driver.DataObject{}}
 	for _, table := range c.schema.Tables {
 		rows := map[uint64]driver.DataObject{}
 		snapshot.Tables[table.Name] = rows
-		base := filepath.Join(c.root, table.Name)
+		storageName := table.Name
+		if pair, ok := plan.Tables[table.Name]; ok {
+			move, pending, err := pathRename(c.root, pair)
+			if err != nil {
+				return nil, fmt.Errorf("file: %w", err)
+			}
+			if pending {
+				storageName = pair.From
+				changes.tables = append(changes.tables, move)
+			}
+		}
+		base := filepath.Join(c.root, storageName)
 		err := filepath.WalkDir(base, func(path string, entry os.DirEntry, err error) error {
 			if errors.Is(err, os.ErrNotExist) && path == base {
 				return nil
@@ -152,8 +174,9 @@ func (c *Connection) load() (*mem.Snapshot, error) {
 			if entry.IsDir() || entry.Name() != "_data.json" {
 				return nil
 			}
-			id, e := strconv.ParseUint(filepath.Base(filepath.Dir(path)), 10, 64)
-			if e != nil || id == 0 || filepath.Dir(path) != c.recordDir(table.Name, id) {
+			dir := filepath.Dir(path)
+			id, e := strconv.ParseUint(filepath.Base(dir), 10, 64)
+			if e != nil || id == 0 || dir != c.recordDir(storageName, id) {
 				return fmt.Errorf("file: invalid record path %q", path)
 			}
 			f, e := os.Open(path)
@@ -179,6 +202,23 @@ func (c *Connection) load() (*mem.Snapshot, error) {
 			}
 			e = nil
 			changed := false
+			for _, pair := range plan.Columns[table.Name] {
+				moved, err := rename.Move(obj, pair)
+				if err != nil {
+					return fmt.Errorf("file: %s: %w", path, err)
+				}
+				changed = changed || moved
+				move, pending, err := pathRename(dir, pair)
+				if err != nil {
+					return fmt.Errorf("file: %s: %w", dir, err)
+				}
+				if pending {
+					if table.ColumnByName(pair.To).Type != driver.TypeFile {
+						return fmt.Errorf("file: cannot migrate file %s to a non-file column", move.From)
+					}
+					changes.files = append(changes.files, move)
+				}
+			}
 			for _, col := range table.Columns {
 				if col.Type == driver.TypeFile {
 					if v, exists := obj[col.Name]; exists {
@@ -235,9 +275,6 @@ func (c *Connection) load() (*mem.Snapshot, error) {
 				}
 			}
 			if changed {
-				if err := f.Close(); err != nil {
-					return err
-				}
 				plain := make(driver.DataObject, len(obj))
 				for name, value := range obj {
 					col := table.ColumnByName(name)
@@ -249,9 +286,7 @@ func (c *Connection) load() (*mem.Snapshot, error) {
 				if err != nil {
 					return err
 				}
-				if err = os.WriteFile(path, append(data, '\n'), 0600); err != nil {
-					return err
-				}
+				changes.records = append(changes.records, migrationRecord{path: path, data: append(data, '\n')})
 			}
 			rows[id] = obj
 			return nil
@@ -261,6 +296,50 @@ func (c *Connection) load() (*mem.Snapshot, error) {
 		}
 	}
 	return snapshot, nil
+}
+
+type migrationRecord struct {
+	path string
+	data []byte
+}
+
+type migration struct {
+	files   []rename.Pair
+	records []migrationRecord
+	tables  []rename.Pair
+}
+
+func pathRename(dir string, names rename.Pair) (rename.Pair, bool, error) {
+	paths := rename.Pair{From: filepath.Join(dir, names.From), To: filepath.Join(dir, names.To)}
+	_, oldErr := os.Lstat(paths.From)
+	_, newErr := os.Lstat(paths.To)
+	for _, err := range []error{oldErr, newErr} {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return paths, false, err
+		}
+	}
+	pending, err := names.Pending(oldErr == nil, newErr == nil)
+	return paths, pending, err
+}
+
+func (m *migration) apply() error {
+	for _, pair := range m.files {
+		if err := os.Rename(pair.From, pair.To); err != nil {
+			return err
+		}
+	}
+	for _, record := range m.records {
+		if err := atomicfile.Write(record.path, record.data); err != nil {
+			return err
+		}
+	}
+	// Keep the old table directory in place until all of its records are ready.
+	for _, pair := range m.tables {
+		if err := os.Rename(pair.From, pair.To); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 func (t *transaction) check() error {
 	if t.done {
