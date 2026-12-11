@@ -21,6 +21,7 @@ import (
 
 	"github.com/metadata-driven/mdd/driver"
 	"github.com/metadata-driven/mdd/driver/internal/query"
+	"github.com/metadata-driven/mdd/driver/internal/rename"
 	"github.com/metadata-driven/mdd/driver/internal/sqlquery"
 	sqlite "modernc.org/sqlite"
 	sqliteLib "modernc.org/sqlite/lib"
@@ -139,6 +140,10 @@ func columnType(c *driver.Column) (string, error) {
 }
 
 func (c *Connection) rebase() error {
+	plan, err := rename.Build(c.schema, sqliteName, sqliteName)
+	if err != nil {
+		return fmt.Errorf("sqlite: %w", err)
+	}
 	ctx := context.Background()
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -149,29 +154,42 @@ func (c *Connection) rebase() error {
 		return lockError(err)
 	}
 	for _, table := range c.schema.Tables {
-		if table == nil || table.Name == "" || strings.EqualFold(table.Name, "_mdd_sqlite_columns") {
+		if table.Name == "" || strings.EqualFold(table.Name, "_mdd_sqlite_columns") || strings.EqualFold(table.PreviousName, "_mdd_sqlite_columns") {
 			return errors.New("sqlite: invalid table")
+		}
+		var oldIndexPrefix string
+		if pair, ok := plan.Tables[table.Name]; ok {
+			oldTable, err := renameTable(ctx, tx, pair)
+			if err != nil {
+				return err
+			}
+			if oldTable != "" {
+				oldIndexPrefix = managedIndexPrefix(oldTable)
+			}
 		}
 		_, err = tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS "+quote(table.Name)+" (id INTEGER PRIMARY KEY AUTOINCREMENT)")
 		if err != nil {
 			return lockError(err)
 		}
-		rows, e := tx.QueryContext(ctx, "PRAGMA table_info("+quote(table.Name)+")")
+		rows, e := tx.QueryContext(ctx, "PRAGMA table_xinfo("+quote(table.Name)+")")
 		if e != nil {
 			return e
 		}
 		cols := map[string]string{}
+		colNames := map[string]string{}
 		nullable := false
 		for rows.Next() {
-			var cid, nn, pk int
+			var cid, nn, pk, hidden int
 			var name, typ string
 			var def any
-			if e = rows.Scan(&cid, &name, &typ, &nn, &def, &pk); e != nil {
+			if e = rows.Scan(&cid, &name, &typ, &nn, &def, &pk, &hidden); e != nil {
 				rows.Close()
 				return e
 			}
-			cols[name] = strings.ToUpper(typ)
-			if name != "id" && nn == 0 {
+			key := sqliteName(name)
+			cols[key] = strings.ToUpper(typ)
+			colNames[key] = name
+			if key != "id" && nn == 0 && hidden == 0 {
 				nullable = true
 			}
 		}
@@ -179,6 +197,26 @@ func (c *Connection) rebase() error {
 		rows.Close()
 		if e != nil {
 			return e
+		}
+		for _, pair := range plan.Columns[table.Name] {
+			oldKey, newKey := sqliteName(pair.From), sqliteName(pair.To)
+			oldName, oldExists := colNames[oldKey]
+			_, newExists := colNames[newKey]
+			pending, err := pair.Pending(oldExists, newExists)
+			if err != nil {
+				return fmt.Errorf("sqlite: table %q: %w", table.Name, err)
+			}
+			if !pending {
+				continue
+			}
+			if _, err = tx.ExecContext(ctx, "ALTER TABLE "+quote(table.Name)+" RENAME COLUMN "+quote(oldName)+" TO "+quote(pair.To)); err != nil {
+				return lockError(err)
+			}
+			if _, err = tx.ExecContext(ctx, `UPDATE "_mdd_sqlite_columns" SET column_name=? WHERE table_name=? COLLATE NOCASE AND column_name=? COLLATE NOCASE`, pair.To, table.Name, oldName); err != nil {
+				return lockError(err)
+			}
+			cols[newKey] = cols[oldKey]
+			delete(cols, oldKey)
 		}
 		for _, col := range table.Columns {
 			if col == nil || col.Name == "" || strings.EqualFold(col.Name, "id") {
@@ -203,7 +241,8 @@ func (c *Connection) rebase() error {
 					return lockError(e)
 				}
 			}
-			if typ, ok := cols[col.Name]; ok {
+			key := sqliteName(col.Name)
+			if typ, ok := cols[key]; ok {
 				if typ != expected {
 					return fmt.Errorf("sqlite: column %s.%s has type %s, expected %s", table.Name, col.Name, typ, expected)
 				}
@@ -212,7 +251,7 @@ func (c *Connection) rebase() error {
 			if _, e = tx.ExecContext(ctx, "ALTER TABLE "+quote(table.Name)+" ADD COLUMN "+quote(col.Name)+" "+def); e != nil {
 				return lockError(e)
 			}
-			cols[col.Name] = expected
+			cols[key] = expected
 		}
 		if nullable {
 			if err = migrateNotNull(ctx, tx, table, cols); err != nil {
@@ -226,7 +265,7 @@ func (c *Connection) rebase() error {
 				}
 			}
 		}
-		indexPrefix := fmt.Sprintf("_mdd_%d_%s_", len(table.Name), table.Name)
+		indexPrefix := managedIndexPrefix(table.Name)
 		expectedIndexes := make(map[string]bool, len(table.Indexes))
 		for _, idx := range table.Indexes {
 			if idx != nil {
@@ -244,7 +283,7 @@ func (c *Connection) rebase() error {
 				indexList.Close()
 				return e
 			}
-			if strings.HasPrefix(name, indexPrefix) && !expectedIndexes[name] {
+			if (strings.HasPrefix(name, indexPrefix) || oldIndexPrefix != "" && strings.HasPrefix(name, oldIndexPrefix)) && !expectedIndexes[name] {
 				obsolete = append(obsolete, name)
 			}
 		}
@@ -313,6 +352,39 @@ func (c *Connection) rebase() error {
 		}
 	}
 	return lockError(tx.Commit())
+}
+
+func sqliteName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, name)
+}
+
+func managedIndexPrefix(table string) string {
+	return fmt.Sprintf("_mdd_%d_%s_", len(table), table)
+}
+
+func renameTable(ctx context.Context, tx *sql.Tx, pair rename.Pair) (string, error) {
+	var oldName sql.NullString
+	var newExists bool
+	const find = `SELECT name FROM sqlite_schema WHERE type IN ('table','view') AND name=? COLLATE NOCASE`
+	if err := tx.QueryRowContext(ctx, `SELECT (`+find+`), EXISTS (`+find+`)`, pair.From, pair.To).Scan(&oldName, &newExists); err != nil {
+		return "", lockError(err)
+	}
+	pending, err := pair.Pending(oldName.Valid, newExists)
+	if err != nil || !pending {
+		return "", err
+	}
+	if _, err = tx.ExecContext(ctx, "ALTER TABLE "+quote(oldName.String)+" RENAME TO "+quote(pair.To)); err != nil {
+		return "", lockError(err)
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE "_mdd_sqlite_columns" SET table_name=? WHERE table_name=? COLLATE NOCASE`, pair.To, oldName.String); err != nil {
+		return "", lockError(err)
+	}
+	return oldName.String, nil
 }
 
 var unsupportedTableConstraint = regexp.MustCompile(`(?i)\b(CHECK|COLLATE|UNIQUE|REFERENCES|GENERATED|WITHOUT|STRICT)\b`)
