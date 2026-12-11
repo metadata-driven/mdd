@@ -134,9 +134,6 @@ type Source interface {
 type Model interface {
 	Node
 
-	// PreviousName returns the model's former local name, or an empty string if unspecified.
-	PreviousName() string
-
 	// Source returns the model's effective storage source, or nil if none is available.
 	Source() Source
 	// Domains returns the model's domains in declaration order.
@@ -150,8 +147,6 @@ type Model interface {
 	// SetName returns the queryable set name.
 	// It defaults to Name when set is omitted, empty, or null.
 	SetName() string
-	// PreviousSet returns the model's former effective set name, or an empty string if unspecified.
-	PreviousSet() string
 	// SetTitle returns the set's display title, defaulting to the capitalized set name.
 	SetTitle() string
 
@@ -170,6 +165,11 @@ type Model interface {
 	Indexes() []Index
 	// Items returns the predefined items in declaration order.
 	Items() []Item
+
+	// PreviousName returns the model's former local name, or an empty string if unspecified.
+	PreviousName() string
+	// PreviousSet returns the model's former effective set name, or an empty string if unspecified.
+	PreviousSet() string
 }
 
 // Enum describes an enumeration and its allowed values.
@@ -188,16 +188,13 @@ type Enum interface {
 type EnumItem interface {
 	Node
 
-	// ItemID returns the explicit or positional identifier.
-	ItemID() uint64
+	// ID returns the explicit or positional identifier.
+	ID() uint64
 }
 
 // Attribute describes a field declared on a model or exposed by an enumeration.
 type Attribute interface {
 	Node
-
-	// PreviousName returns the attribute's former local name, or an empty string if unspecified.
-	PreviousName() string
 
 	// Source returns the attribute's effective storage source, or nil if none is available.
 	Source() Source
@@ -226,6 +223,9 @@ type Attribute interface {
 	Query() string
 	// LookupQuery returns the declared query expression for reference candidates.
 	LookupQuery() string
+
+	// PreviousName returns the attribute's former local name, or an empty string if unspecified.
+	PreviousName() string
 }
 
 // Group describes a presentation and storage grouping of model attributes.
@@ -245,8 +245,8 @@ type Item interface {
 
 	// Model returns the enclosing model's name, or an empty string if there is none.
 	Model() string
-	// ItemID returns the explicit or positional identifier.
-	ItemID() uint64
+	// ID returns the explicit or positional identifier.
+	ID() uint64
 	// Data returns the item's declared data.
 	Data() js.Object
 }

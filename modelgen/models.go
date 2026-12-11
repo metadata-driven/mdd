@@ -155,7 +155,7 @@ func modelItemMethods(name, setMethod string, items []meta.Item) []member {
 		methods = append(methods, methodMember("Context", method, item.Path(), func(f *sourceFile) string {
 			ctx := f.localName("ctx")
 			return fmt.Sprintf("func (%s *Context) %s() *%s { return %s.%s().Get(%d) }",
-				ctx, method, name, ctx, setMethod, item.ItemID())
+				ctx, method, name, ctx, setMethod, item.ID())
 		}))
 	}
 	return methods

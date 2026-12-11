@@ -127,7 +127,8 @@ func TestParseYAMLTypesAndReferences(t *testing.T) {
 	userType := cfg.Type("user.type").(Enum)
 	assertNode(t, userType, KindEnum, "type", "user.type")
 	assertNames(t, userType.Items(), "admin", "user", "guest")
-	admin := lookupNodeKind(t, cfg, "user.type.admin", KindItem)
+	admin := cfg.Lookup("user.type.admin")
+	assertNode(t, admin, KindItem, "admin", "user.type.admin")
 	assertSameNode(t, admin, userType.Items()[0])
 	assertSameNode(t, admin.Parent(), userType)
 	assertEqual(t, admin.Icon(), "🤠")
@@ -349,7 +350,7 @@ models:
 	assertEqual(t, rawValue(body, "widget.name").String(), "textarea")
 	assertEqual(t, rawValue(body, "widget.options.1").String(), "expanded")
 	assertEqual(t, body.Type().Length, 100)
-	assertEqual(t, lookupNode(t, cfg, "note.welcome").ItemID(), uint64(0))
+	assertEqual(t, cfg.Lookup("note.welcome").(Item).ID(), uint64(0))
 }
 
 func TestParseYAMLNamedEnums(t *testing.T) {
@@ -393,8 +394,8 @@ enums:
 	assertSameNode(t, status.Parent(), cfg)
 	assertSameNode(t, cfg.Type("status"), status)
 	assertNames(t, status.Items(), "created", "done")
-	assertEqual(t, status.Items()[0].ItemID(), uint64(1))
-	assertEqual(t, status.Items()[1].ItemID(), uint64(10))
+	assertEqual(t, status.Items()[0].ID(), uint64(1))
+	assertEqual(t, status.Items()[1].ID(), uint64(10))
 	assertSameNode(t, cfg.EnumItem("status.done"), status.Items()[1])
 	assertSameNode(t, cfg.Attr("order.status").Type().Target, status)
 	history := cfg.Attr("order.history").Type()

@@ -24,7 +24,6 @@ type node struct {
 	description   string
 	icon          string
 	options       js.Object
-	itemID        uint64
 	itemData      js.Object
 	conn          string
 	lookupQuery   string
@@ -54,7 +53,8 @@ var (
 	_ Attribute = (*node)(nil)
 	_ Group     = (*node)(nil)
 	_ Enum      = (*enumNode)(nil)
-	_ Item      = (*node)(nil)
+	_ Item      = (*itemNode)(nil)
+	_ EnumItem  = (*itemNode)(nil)
 	_ Index     = (*node)(nil)
 )
 
@@ -63,6 +63,15 @@ type nodeView interface {
 	baseNode() *node
 	warmCache()
 }
+
+type itemNode struct {
+	nodeView
+	id uint64
+}
+
+func (o *itemNode) ID() uint64      { return o.id }
+func (o *itemNode) Model() string   { return o.baseNode().Model() }
+func (o *itemNode) Data() js.Object { return o.baseNode().itemData }
 
 type enumNode struct {
 	nodeView
@@ -132,7 +141,6 @@ type attributeLayout struct {
 
 func (o *node) Raw() js.Object      { return o.raw }
 func (o *node) Options() js.Object  { return o.options }
-func (o *node) Data() js.Object     { return o.itemData }
 func (o *node) Root() Config        { return o.root }
 func (o *node) String() string      { return o.Title() }
 func (o *node) GoString() string    { return o.Path() }
@@ -147,8 +155,6 @@ func (o *node) Unit() string        { return o.unit }
 func (o *node) Multiline() bool     { return o.multiline }
 func (o *node) Required() bool      { return o.required }
 func (o *node) Model() string       { return o.model }
-
-func (o *node) ItemID() uint64 { return o.itemID }
 
 func (o *node) IndexType() IndexType { return o.indexType }
 
@@ -526,25 +532,26 @@ func (o *node) Items() []Item {
 }
 
 func declaredItems[T Node](o *node) ([]T, map[uint64]T) {
-	items := declarations[T](o, "items")
-	byID := make(map[uint64]T, len(items))
-	for i, item := range items {
-		entry := Node(item).(nodeView).baseNode()
+	entries := declarations[*node](o, "items")
+	items := make([]T, 0, len(entries))
+	byID := make(map[uint64]T, len(entries))
+	for i, entry := range entries {
 		id := uint64(i + 1)
 		if raw, explicit := entry.raw["id"]; explicit {
 			if raw == nil {
-				panic(fmt.Errorf("%s.id must not be null", item.Path()))
+				panic(fmt.Errorf("%s.id must not be null", entry.Path()))
 			}
 			if !validationInteger(raw, false) {
-				panic(fmt.Errorf("%s.id must be an unsigned integer", item.Path()))
+				panic(fmt.Errorf("%s.id must be an unsigned integer", entry.Path()))
 			}
 			id = reflect.ValueOf(raw).Convert(reflect.TypeFor[uint64]()).Uint()
 		}
 		if previous, ok := byID[id]; ok {
-			panic(fmt.Errorf("%s and %s have duplicate item id %d", previous.Path(), item.Path(), id))
+			panic(fmt.Errorf("%s and %s have duplicate item id %d", previous.Path(), entry.Path(), id))
 		}
+		item := Node(&itemNode{nodeView: entry, id: id}).(T)
+		items = append(items, item)
 		byID[id] = item
-		entry.itemID = id
 	}
 	return items, byID
 }

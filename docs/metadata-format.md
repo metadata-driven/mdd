@@ -799,7 +799,7 @@ record identifier. It must be unique in the model's canonical set. Reserve
 these IDs in persistent storage. Bootstrap uses an existing record with the
 same ID as the predefined item. Normalized item metadata exposes the effective
 ID even when the raw YAML omitted the `id` key. In Go, both `meta.Item` and
-`meta.EnumItem` expose it through `ItemID() uint64`.
+`meta.EnumItem` expose it through `ID() uint64`.
 
 ## Enumerations
 

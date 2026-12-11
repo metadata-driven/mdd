@@ -289,7 +289,7 @@ func enumQueryValue(attr *metaAttribute, value any) any {
 	case string:
 		enum := attr.Enum()
 		if item := enum.Item(strings.TrimPrefix(v, enum.Path()+".")); item != nil {
-			return item.ItemID()
+			return item.ID()
 		}
 	}
 	return value
@@ -394,7 +394,7 @@ func (a *metaAttribute) enumValueID(value any) any {
 	}
 	enum := a.Enum()
 	if item, ok := value.(EnumItem); ok && item.Parent() == enum {
-		id := item.ItemID()
+		id := item.ID()
 		if enum.ItemByID(id) == item {
 			return id
 		}
@@ -452,7 +452,7 @@ func (s *schema) convert() (err error) {
 	}
 	for _, enum := range cfg.Enums() {
 		for _, item := range enum.Items() {
-			if item.ItemID() == 0 {
+			if item.ID() == 0 {
 				return fmt.Errorf("schema: %s has invalid uint64 id 0", item.Path())
 			}
 		}
@@ -484,7 +484,7 @@ func copyOptions(in map[string]any) driver.Options {
 func indexModelItemIDs(ids map[string]uint64, items []meta.Item) error {
 	byID := make(map[uint64]meta.Item, len(items))
 	for _, item := range items {
-		id := item.ItemID()
+		id := item.ID()
 		if id == 0 {
 			return fmt.Errorf("schema: %s has invalid uint64 id 0", item.Path())
 		}
@@ -750,7 +750,7 @@ func (s *schema) itemScalarValue(info meta.TypeInfo, v any) (any, error) {
 		}
 		enum := info.Target.(meta.Enum)
 		if item := enum.Item(strings.TrimPrefix(name, enum.Path()+".")); item != nil {
-			return item.ItemID(), nil
+			return item.ID(), nil
 		}
 		return nil, fmt.Errorf("unknown enum value %q", name)
 	case meta.KindModel:
