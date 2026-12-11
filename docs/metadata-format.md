@@ -975,12 +975,11 @@ The query is kept as written in metadata. When it is executed, `orders` from
 `order.set` is the default source. An explicit `from(...)` is required when
 the query name cannot be inferred.
 
-For continuation, `cursor(200)` resumes after the record with ID `200` in
-the query's sort order. `cursor(0)` starts at the beginning. Keep the same
-filters and ordering across pages.
-
 The query grammar shown here is preliminary. Regardless of its eventual parser,
 the query result must be compatible with the declared `set<T>` type.
+
+The [xquery reference](../xquery/spec.md#cursor) describes cursor pagination
+in the Go runtime.
 
 ## Predefined items
 
