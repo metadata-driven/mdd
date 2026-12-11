@@ -253,6 +253,34 @@ func TestSchemaAndContexts(t *testing.T) {
 	}
 }
 
+func TestStorageRenames(t *testing.T) {
+	drivertest.StorageRenames(t, filepath.Join(t.TempDir(), "data.db"), "players", "users")
+}
+
+func TestRenamePreservesColumnDefinition(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.db")
+	original := schema(path)
+	c := conn(t, original)
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	migrated := schema(path)
+	table := migrated.Tables[0]
+	table.Name, table.PreviousName = "players", "users"
+	column := table.ColumnByName("balance")
+	column.Name, column.PreviousName = "amount", "balance"
+	column.Scale = 2
+	if c, err := driver.NewConnection(migrated); err == nil {
+		c.Close()
+		t.Fatal("rename accepted an incompatible decimal definition")
+	}
+	column.Scale = 6
+	c = conn(t, migrated)
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestConcurrentReadAndSnapshotConflict(t *testing.T) {
 	s := schema(filepath.Join(t.TempDir(), "test.sqlite"))
 	first := conn(t, s)
