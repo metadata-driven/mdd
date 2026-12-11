@@ -81,8 +81,8 @@ generator removes marked `mdd.Item` declarations for model records. Update
 hand-written model declarations and callers to use the context methods. The
 generator formats files it edits.
 
-The generated API uses the `id` supplied automatically for each model with a
-`set`. A queryable attribute targets a model with a canonical set.
+The generated API uses the `id` supplied automatically for every model.
+A queryable attribute targets a model's canonical set.
 
 ## Application and context
 

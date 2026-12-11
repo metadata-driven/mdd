@@ -588,12 +588,6 @@ func (s *schema) convertModel(model meta.Model) error {
 	s.tables[model.Name()] = tab
 
 	setName := model.SetName()
-	if setName == "" {
-		if len(model.Items()) > 0 {
-			return fmt.Errorf("schema: %s has items but no set", model.Path())
-		}
-		return nil
-	}
 	s.tables[setName] = tab
 
 	owner := model.Path()

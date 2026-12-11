@@ -39,7 +39,7 @@ func RegisterModel[T any](cfg meta.Config, name string) struct{} {
 	if cfg == nil {
 		panic("mdd: metadata is nil")
 	}
-	model := cfg.ModelByName(name)
+	model := cfg.Model(name)
 	if model == nil {
 		panic(fmt.Errorf("meta: unknown model %q", name))
 	}
@@ -68,7 +68,7 @@ func RegisterEnum[T any](cfg meta.Config, path string) struct{} {
 	if cfg == nil {
 		panic("mdd: metadata is nil")
 	}
-	enum := cfg.EnumByName(path)
+	enum := cfg.Enum(path)
 	if enum == nil || enum.Path() != path {
 		panic(fmt.Errorf("meta: unknown enum %q", path))
 	}
@@ -113,12 +113,11 @@ func Item[T any](cfg meta.Config, path string) *T {
 	if cfg == nil {
 		panic("mdd: metadata is nil")
 	}
-	node := cfg.Lookup(path)
-	if node == nil || node.Kind() != meta.KindItem || node.Parent() == nil || node.Parent().Kind() != meta.KindEnum {
+	item := cfg.EnumItem(path)
+	if item == nil || item.Path() != path {
 		panic(fmt.Errorf("mdd: %q is not an enum item", path))
 	}
-	item := node.(meta.Item)
-	enum := node.Parent().(meta.Enum)
+	enum := item.Parent().(meta.Enum)
 	id := storedScalar[uint64](item.ItemID(), item.Path())
 	if id == 0 {
 		panic(fmt.Errorf("mdd: %s has an invalid zero ID", item.Path()))

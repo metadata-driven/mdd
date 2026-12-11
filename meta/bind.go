@@ -130,11 +130,11 @@ func bindingNode(cfg Config, typ reflect.Type, path string) (Node, error) {
 			return cfg, nil
 		}
 	case bindModelType:
-		node = cfg.ModelByName(path)
+		node = cfg.Model(path)
 	case bindEnumType:
-		node = cfg.EnumByName(path)
+		node = cfg.Enum(path)
 	case bindAttributeType:
-		node = cfg.AttrByName(path)
+		node = cfg.Attr(path)
 	case bindItemType:
 		if item, ok := cfg.Lookup(path).(Item); ok && item.Kind() == KindItem {
 			node = item

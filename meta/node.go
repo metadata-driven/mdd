@@ -225,7 +225,7 @@ func (o *node) initialize(inlineEnum bool) {
 		o.toDescription = o.text("to_description")
 		o.toIcon = o.text("to_icon")
 		o.set = o.text("set")
-		if !o.raw.Has("set") {
+		if o.set == "" {
 			o.set = o.name
 		}
 		if o.set != "" && (!validTypePath(o.set) || strings.Contains(o.set, ".")) {
@@ -463,9 +463,7 @@ func (o *node) attributeLayout() attributeLayout {
 			}
 			result.groups = append(result.groups, group)
 		}
-		if o.SetName() != "" {
-			result.attrs = append(result.attrs, o.newChild(js.Object{"name": "id", "type": TypeID, "title": "ID"}, "attrs"))
-		}
+		result.attrs = append(result.attrs, o.newChild(js.Object{"name": "id", "type": TypeID, "title": "ID"}, "attrs"))
 		return result
 	})
 }
@@ -657,11 +655,9 @@ func (o *node) Type() TypeInfo {
 		case KindType:
 			result.Primitive = result.Target.(Primitive)
 		case KindEnum:
-			result.Primitive = o.root.TypeByName(TypeString).(Primitive)
+			result.Primitive = o.root.Type(TypeString).(Primitive)
 		case KindModel:
-			if result.Target.(Model).SetName() != "" {
-				result.Primitive = o.root.TypeByName(TypeID).(Primitive)
-			}
+			result.Primitive = o.root.Type(TypeID).(Primitive)
 		}
 		return result
 	})
@@ -782,9 +778,6 @@ func (o *node) validateAttribute() {
 	if o.raw.Has("query") && o.raw["query"] != nil && !typeInfo.Set {
 		panic(fmt.Errorf("%s.query requires a set<T> attribute", o.Path()))
 	}
-	if typeInfo.Target.Kind() == KindModel && !typeInfo.Set && typeInfo.Primitive == nil {
-		panic(fmt.Errorf("%s: referenced model %q has no scalar identifier", o.Path(), typeInfo.Target.Path()))
-	}
 	if o.raw.Has("lookup") && o.raw["lookup"] != nil {
 		if !typeInfo.IsReference() || typeInfo.Set {
 			panic(fmt.Errorf("%s.lookup requires a model or enum reference", o.Path()))
@@ -799,11 +792,7 @@ func (o *node) validateItems() {
 	}
 	id := attrs["id"]
 	for _, item := range o.Items() {
-		if id != nil {
-			validationAttributeValue(id, item.ItemID(), item.Path()+".id")
-		} else if item.Raw().Has("id") {
-			panic(fmt.Errorf("%s.id: model %q has no identifier", item.Path(), o.Path()))
-		}
+		validationAttributeValue(id, item.ItemID(), item.Path()+".id")
 		data := item.Data()
 		for _, key := range data.Keys() {
 			attr := attrs[key]

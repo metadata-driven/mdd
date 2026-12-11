@@ -425,8 +425,8 @@ func (ctx *Context) AttrByUID(uid string) *Attribute {
 	if !ok || err != nil || id == 0 || strconv.FormatUint(id, 10) != idText || name == "" {
 		return nil
 	}
-	model := ctx.Meta().ModelByName(modelPath)
-	if model == nil || model.Path() != modelPath || model.SetName() == "" {
+	model := ctx.Meta().Model(modelPath)
+	if model == nil || model.Path() != modelPath {
 		return nil
 	}
 	obj := ctx.NewSet(model.SetName()).Get(id)

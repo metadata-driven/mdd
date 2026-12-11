@@ -65,9 +65,6 @@ func validationSingleValue(attr Attribute, value any, location string) {
 				panic(fmt.Errorf("%s: predefined item %q does not belong to model %q", location, path, target.Path()))
 			}
 		}
-		if target.(Model).SetName() == "" {
-			panic(fmt.Errorf("%s: referenced model %q has no identifier", location, target.Path()))
-		}
 		if !validationInteger(value, false) {
 			panic(fmt.Errorf("%s: value %v is incompatible with type %q", location, value, TypeID))
 		}

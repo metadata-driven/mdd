@@ -185,9 +185,6 @@ func modelItemMethods(name, setMethod string, items []meta.Item) []member {
 }
 
 func (g *generator) model(model meta.Model) error {
-	if model.SetName() == "" && len(model.Items()) > 0 {
-		return fmt.Errorf("%s: predefined items require a model set", model.Path())
-	}
 	name := g.names[model.Path()]
 	filename := model.Name() + ".go"
 	if constrainedFilename(filename) || strings.HasSuffix(filename, "_test.go") {
@@ -209,27 +206,26 @@ func (g *generator) model(model meta.Model) error {
 	if err := g.group(file, token.VAR, false, modelType, bindingMember("_", name, "RegisterModel", model.Path())); err != nil {
 		return err
 	}
-	if set := model.SetName(); set != "" {
-		method := goName(set)
-		if method == "Context" || method == "MDDApp" || method == "NewAttrSet" || method == "AttrByUID" {
-			return fmt.Errorf("%s: set %q conflicts with the embedded mdd.Context API", model.Path(), set)
+	set := model.SetName()
+	method := goName(set)
+	if method == "Context" || method == "MDDApp" || method == "NewAttrSet" || method == "AttrByUID" {
+		return fmt.Errorf("%s: set %q conflicts with the embedded mdd.Context API", model.Path(), set)
+	}
+	setMember := methodMember("Context", method, model.Path()+" set", func(f *sourceFile) string {
+		ctx := f.localName("ctx")
+		return fmt.Sprintf("func (%s *Context) %s() *%s[%s] { return %s[%s](%s) }", ctx, method, f.qualify(runtimeImport, "Set"), name, f.qualify(runtimeImport, "NewSet"), name, ctx)
+	})
+	items := modelItemMethods(name, method, model.Items())
+	var matches func(*declaration) bool
+	if ds := g.pkg.symbols[setMember.key]; len(ds) == 1 && ds[0].kind == token.FUNC {
+		anchor := ds[0]
+		isItem := accessorGroup("Context", items, false)
+		matches = func(d *declaration) bool {
+			return d == anchor || d.file == anchor.file && d.start() > anchor.start() && isItem(d)
 		}
-		setMember := methodMember("Context", method, model.Path()+" set", func(f *sourceFile) string {
-			ctx := f.localName("ctx")
-			return fmt.Sprintf("func (%s *Context) %s() *%s[%s] { return %s[%s](%s) }", ctx, method, f.qualify(runtimeImport, "Set"), name, f.qualify(runtimeImport, "NewSet"), name, ctx)
-		})
-		items := modelItemMethods(name, method, model.Items())
-		var matches func(*declaration) bool
-		if ds := g.pkg.symbols[setMember.key]; len(ds) == 1 && ds[0].kind == token.FUNC {
-			anchor := ds[0]
-			isItem := accessorGroup("Context", items, false)
-			matches = func(d *declaration) bool {
-				return d == anchor || d.file == anchor.file && d.start() > anchor.start() && isItem(d)
-			}
-		}
-		if err := g.group(file, token.FUNC, false, matches, append([]member{setMember}, items...)...); err != nil {
-			return err
-		}
+	}
+	if err := g.group(file, token.FUNC, false, matches, append([]member{setMember}, items...)...); err != nil {
+		return err
 	}
 	initial, _ := utf8.DecodeRuneInString(name)
 	receiver := string(unicode.ToLower(initial))
@@ -264,13 +260,11 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 		obj := f.localName(receiver)
 		return fmt.Sprintf("func (%s *%s) Context() *Context { return %s[Context](%s) }", obj, name, call, obj)
 	})}
-	if model.SetName() != "" {
-		getters = append(getters, methodMember(name, "ID", model.Path()+".id", func(f *sourceFile) string {
-			call := f.qualify(runtimeImport, "ID")
-			obj := f.localName(receiver)
-			return fmt.Sprintf("func (%s *%s) ID() uint64 { return %s(%s) }", obj, name, call, obj)
-		}))
-	}
+	getters = append(getters, methodMember(name, "ID", model.Path()+".id", func(f *sourceFile) string {
+		call := f.qualify(runtimeImport, "ID")
+		obj := f.localName(receiver)
+		return fmt.Sprintf("func (%s *%s) ID() uint64 { return %s(%s) }", obj, name, call, obj)
+	}))
 	var setters, sets []member
 	for _, attr := range model.Attrs() {
 		if attr.Name() == "id" {
@@ -284,8 +278,8 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 		info := attr.Type()
 		switch {
 		case info.Set:
-			if info.Target.Kind() != meta.KindModel || info.Target.(meta.Model).SetName() == "" {
-				return fmt.Errorf("%s: the Go runtime requires a set-backed model as the target of %s", attr.Path(), info.Expr)
+			if info.Target.Kind() != meta.KindModel {
+				return fmt.Errorf("%s: the Go runtime requires a model as the target of %s", attr.Path(), info.Expr)
 			}
 			sets = append(sets, methodMember(name, method, attr.Path(), func(f *sourceFile) string {
 				set := f.qualify(runtimeImport, "Set")

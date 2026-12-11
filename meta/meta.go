@@ -88,31 +88,34 @@ type Config interface {
 	Types() []Node
 	// PrimitiveTypes returns the built-in primitive types.
 	PrimitiveTypes() []Primitive
-	// TypeByName returns the type at an exact path or the first match by name
+	// Type returns the type at an exact path or the first match by name
 	// in Types order. It returns nil if there is no match.
-	TypeByName(name string) Node
+	Type(name string) Node
 
 	// Models returns the models in declaration order.
 	Models() []Model
 	// ModelByType returns the model registered for the given Go type,
 	// or nil if there is no unique match.
 	ModelByType(typ reflect.Type) Model
-	// ModelByName returns the model with the given metadata name or path,
+	// Model returns the model with the given metadata name or path,
 	// or nil if it is absent.
-	ModelByName(name string) Model
+	Model(name string) Model
 
 	// Enums returns root enums followed by model-scoped enums in model declaration order.
 	Enums() []Enum
 	// EnumByType returns the enum registered for the given Go type,
 	// or nil if none is registered.
 	EnumByType(typ reflect.Type) Enum
-	// EnumByName returns the enum at an exact path or the first match by name
+	// Enum returns the enum at an exact path or the first match by name
 	// in Enums order. It returns nil if there is no match.
-	EnumByName(name string) Enum
+	Enum(name string) Enum
+	// EnumItem returns an enum value by path, or nil if it is absent.
+	// The enum portion may be a full path or a short name accepted by Enum.
+	EnumItem(name string) Item
 
-	// AttrByName returns the attribute at the given path, or nil if it is absent.
+	// Attr returns the attribute at the given path, or nil if it is absent.
 	// Paths may follow references using field names or target model names.
-	AttrByName(name string) Attribute
+	Attr(name string) Attribute
 }
 
 // Domain classifies models and attributes by subject area.
@@ -145,8 +148,8 @@ type Model interface {
 	// Register binds a Go struct type during sequential configuration setup.
 	Register(reflect.Type) struct{}
 
-	// SetName returns the queryable set name, defaulting to Name when set is omitted.
-	// An explicitly empty or null set disables the queryable set.
+	// SetName returns the queryable set name.
+	// It defaults to Name when set is omitted, empty, or null.
 	SetName() string
 	// PreviousSet returns the model's former effective set name, or an empty string if unspecified.
 	PreviousSet() string
@@ -160,7 +163,7 @@ type Model interface {
 	// ToIcon returns the expression for an instance's icon.
 	ToIcon() string
 
-	// Attrs returns the model attributes, including the generated identifier if present.
+	// Attrs returns the model attributes, including the generated identifier.
 	Attrs() []Attribute
 	// Groups returns the attribute groups in declaration order.
 	Groups() []Group

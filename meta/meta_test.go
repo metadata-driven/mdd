@@ -110,11 +110,11 @@ func metadataNodes(t *testing.T, root Config) []warmableNode {
 func lookupMetadataNode(root Config, node Node) Node {
 	switch node.Kind() {
 	case KindAttr, KindSet:
-		return root.AttrByName(node.Path())
+		return root.Attr(node.Path())
 	case KindEnum:
-		return root.EnumByName(node.Path())
+		return root.Enum(node.Path())
 	case KindModel:
-		return root.ModelByName(node.Path())
+		return root.Model(node.Path())
 	default:
 		return root.Lookup(node.Path())
 	}

@@ -74,12 +74,12 @@ func (o *nodeRoot) Types() []Node {
 	})
 }
 
-func (o *nodeRoot) TypeByName(name string) Node {
+func (o *nodeRoot) Type(name string) Node {
 	return o.typesByName[name]
 }
 
 func (o *nodeRoot) typeByReference(name string) Node {
-	typ := o.TypeByName(name)
+	typ := o.Type(name)
 	if typ == nil {
 		return nil
 	}
@@ -110,8 +110,26 @@ func (o *nodeRoot) EnumByType(typ reflect.Type) Enum {
 	return nil
 }
 
-func (o *nodeRoot) EnumByName(name string) Enum {
+func (o *nodeRoot) Enum(name string) Enum {
 	return o.enumsByName[name]
+}
+
+func (o *nodeRoot) EnumItem(name string) Item {
+	separator := strings.LastIndexByte(name, '.')
+	if separator < 0 {
+		return nil
+	}
+	enum := o.Enum(name[:separator])
+	if enum == nil {
+		return nil
+	}
+	if enum.Path() != name[:separator] {
+		name = enum.Path() + name[separator:]
+	}
+	if item := o.nodesByPath[name]; item != nil && item.Kind() == KindItem {
+		return item.(Item)
+	}
+	return nil
 }
 
 func (o *nodeRoot) Models() []Model {
@@ -127,8 +145,8 @@ func (o *nodeRoot) ModelByType(typ reflect.Type) Model {
 	return nil
 }
 
-func (o *nodeRoot) ModelByName(name string) Model {
-	if model := o.TypeByName(name); model != nil && model.Kind() == KindModel {
+func (o *nodeRoot) Model(name string) Model {
+	if model := o.Type(name); model != nil && model.Kind() == KindModel {
 		return model.(Model)
 	}
 	return nil
@@ -184,7 +202,7 @@ func (o *nodeRoot) Lookup(path string) Node {
 	return o.attrsByPath[path]
 }
 
-func (o *nodeRoot) AttrByName(name string) Attribute {
+func (o *nodeRoot) Attr(name string) Attribute {
 	if attr := o.attrsByPath[name]; attr != nil {
 		return attr
 	}
@@ -239,9 +257,6 @@ func (o *nodeRoot) buildLookup() {
 	visit(o)
 	for _, model := range o.Models() {
 		name := model.SetName()
-		if name == "" {
-			continue
-		}
 		if previous := o.nodesByPath[name]; previous != nil && previous != model {
 			if previous.Kind() == KindModel && previous.(Model).SetName() == name {
 				panic(fmt.Errorf("duplicate set name %q", name))

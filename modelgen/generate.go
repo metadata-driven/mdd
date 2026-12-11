@@ -124,13 +124,13 @@ func (d *declaration) obsolete(cfg meta.Config) bool {
 	case token.VAR:
 		switch d.call.name {
 		case "Item":
-			node := cfg.Lookup(d.call.path)
-			return node == nil || node.Kind() != meta.KindItem || node.Path() != d.call.path || node.Parent().Kind() != meta.KindEnum
+			item := cfg.EnumItem(d.call.path)
+			return item == nil || item.Path() != d.call.path
 		case "RegisterEnum":
-			enum := cfg.EnumByName(d.call.path)
+			enum := cfg.Enum(d.call.path)
 			return enum == nil || enum.Path() != d.call.path || len(enum.Items()) > 0
 		case "RegisterModel":
-			return cfg.ModelByName(d.call.path) == nil
+			return cfg.Model(d.call.path) == nil
 		}
 	}
 	return false

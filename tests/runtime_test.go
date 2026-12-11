@@ -90,8 +90,8 @@ models:
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.ModelByName("user").Register(reflect.TypeFor[User]())
-	cfg.ModelByName("order").Register(reflect.TypeFor[Order]())
+	cfg.Model("user").Register(reflect.TypeFor[User]())
+	cfg.Model("order").Register(reflect.TypeFor[Order]())
 	app, err := mdd.NewApp[App](cfg)
 	if err != nil {
 		t.Fatal(err)

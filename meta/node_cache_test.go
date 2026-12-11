@@ -13,7 +13,7 @@ func TestParseYAMLWarmsCaches(t *testing.T) {
 	assertCached(t, cfg.Lookup("user"), cacheDomains, cacheAttrs, cacheItems, cacheSource)
 	assertCached(t, cfg.Lookup("user.login"), cacheType, cacheDomains)
 	assertCached(t, cfg.Lookup("user.score"), cacheDomains)
-	assertCached(t, cfg.TypeByName("user.type"), cacheItems)
+	assertCached(t, cfg.Type("user.type"), cacheItems)
 	assertCached(t, cfg.Lookup("user.id"), cacheType, cacheSource)
 	assertCached(t, cfg.Lookup("user.indexes.login"), cacheAttrs, cacheSource)
 	for _, node := range metadataNodes(t, cfg) {
