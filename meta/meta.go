@@ -14,8 +14,10 @@ type Node interface {
 	Name() string
 	// Path returns the canonical metadata path.
 	Path() string
-	// String returns the canonical metadata path.
+	// String returns the display title.
 	String() string
+	// GoString returns the canonical metadata path for %#v formatting.
+	GoString() string
 
 	// Root returns the configuration that owns this node.
 	Root() Config

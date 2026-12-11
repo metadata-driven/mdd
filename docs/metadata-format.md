@@ -164,6 +164,10 @@ Lookup("users") -> model user
 Both calls return the same model object. The alias does not change `Path()`, so
 the second result still has the canonical path `user` and kind `model`.
 
+In the Go API, `Node.String()` returns the display title. Use `Path()` to read
+the canonical path. Formatting a node with `%#v` also prints that path through
+`GoString()`.
+
 Canonical logical paths include:
 
 | Node                        | Path or expression      |

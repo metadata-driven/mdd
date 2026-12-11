@@ -57,7 +57,7 @@ func assertNames[T interface{ Name() string }](t *testing.T, nodes []T, want ...
 
 func assertSameNode(t *testing.T, got, want Node) {
 	t.Helper()
-	require(t, got == want, "got node %v, want %v", got, want)
+	require(t, got == want, "got node %#v, want %#v", got, want)
 }
 
 func assertSameSlice[T any](t *testing.T, got, want []T) {

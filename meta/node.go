@@ -88,7 +88,8 @@ func (o *node) Raw() js.Object      { return o.raw }
 func (o *node) Options() js.Object  { return o.options }
 func (o *node) Data() js.Object     { return o.itemData }
 func (o *node) Root() Config        { return o.root }
-func (o *node) String() string      { return o.path }
+func (o *node) String() string      { return o.Title() }
+func (o *node) GoString() string    { return o.Path() }
 func (o *node) Kind() int           { return o.kind }
 func (o *node) Name() string        { return o.name }
 func (o *node) Path() string        { return o.path }
