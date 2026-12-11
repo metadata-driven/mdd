@@ -370,12 +370,14 @@ models:
 | Field | Meaning |
 | --- | --- |
 | Common fields | Model definition metadata. `title`, `description`, and `icon` are literal strings. |
+| `previous_name` | Optional former model name for a configuration transition. |
 | `to_title` | Optional instance title, as a literal or a template. |
 | `to_description` | Optional instance description, as a literal or a template. |
 | `to_icon` | Optional instance icon, as a literal or a template. |
 | `source` | Default authoritative source. |
 | `domains` | Domain name or ordered list of names. Provides the default for attributes. |
 | `set` | Canonical queryable set name. Defaults to `name` when omitted. An empty string or `null` disables the set. |
+| `previous_set` | Optional former effective set name for a storage rename. |
 | `set_title` | Set title. When omitted or empty, defaults to the effective set name with its first letter capitalized. |
 | `set_description` | Set description. |
 | `set_icon` | Set icon. |
@@ -454,6 +456,7 @@ attrs:
 | Field | Meaning |
 | --- | --- |
 | Common fields | Attribute identity and presentation. |
+| `previous_name` | Optional former name of the attribute within its owning model. |
 | `type` | Complete value type expression. Defaults to `string(255)` when omitted or `null`. Use `string` to leave the length unspecified. |
 | `format` | Optional type-specific input and display pattern. |
 | `unit` | Optional trailing-unit presentation. |
@@ -544,6 +547,27 @@ The authoring format normally omits `kind`. The parser infers it:
 | Scalar, reference, or `T[]` | `KindAttr` |
 | `enum` or `enum[]` declaration | `KindAttr` for the field and `KindEnum` for its type |
 | `set<T>` | `KindSet` |
+
+## Renaming tables and columns
+
+Use a model's `previous_set` to rename a storage table and a stored attribute's
+`previous_name` to rename its column. Set `previous_set` to the former effective
+set name, including a name that previously defaulted to the model's `name`.
+
+```yaml
+models:
+  - name: user
+    set: accounts
+    previous_set: users
+    attrs:
+      - name: display_name
+        previous_name: nickname
+        type: string
+```
+
+Renames apply within each storage source. Queries and references use the
+current names. A model's `previous_name` records the former logical model name.
+See [storage schema renames](runtime.md#storage-schema-renames) for driver behavior.
 
 ## Type expressions
 

@@ -18,6 +18,30 @@ GOWORK=off go test ./...
 
 The root suite includes MySQL tests that expect a local `testdb` database.
 
+## Storage schema renames
+
+On opening a source, MDD passes the model's `previous_set` as
+`driver.Table.PreviousName` for each of its storage tables. A stored attribute's
+`previous_name` becomes `driver.Column.PreviousName`. Applications that build
+driver schemas directly can set these fields themselves.
+
+An empty previous name leaves normal schema reconciliation in effect. When
+only the old object exists, the driver renames it and preserves its values and
+record IDs. When only the current name exists, the rename has nothing to do.
+When both are absent, the driver initializes the current object as usual.
+When both exist, the driver returns an error. In record-based storage, column
+conflicts are checked per record. Keep a former name free from other
+declarations while it is used for a rename.
+
+MySQL and SQLite rename tables and columns before reconciling their indexes.
+SQLite applies the schema changes in one transaction. MySQL DDL commits each
+statement, so reopening with the same configuration can resume the migration
+after a later operation fails. The JSON and YAML drivers rewrite the database
+document. The `file` driver updates record fields and separately stored file
+values before moving the table directory. Reopening with the same configuration
+resumes an interrupted directory migration. The `mem` driver renames entries in
+an initial snapshot and preserves its ID sequences.
+
 ## Generate Go models
 
 From the MDD repository, pass the directory containing the model package and
