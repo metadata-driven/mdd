@@ -132,6 +132,9 @@ type Source interface {
 type Model interface {
 	Node
 
+	// PreviousName returns the model's former local name, or an empty string if unspecified.
+	PreviousName() string
+
 	// Source returns the model's effective storage source, or nil if none is available.
 	Source() Source
 	// Domains returns the model's domains in declaration order.
@@ -145,6 +148,8 @@ type Model interface {
 	// SetName returns the queryable set name, defaulting to Name when set is omitted.
 	// An explicitly empty or null set disables the queryable set.
 	SetName() string
+	// PreviousSet returns the model's former effective set name, or an empty string if unspecified.
+	PreviousSet() string
 	// SetTitle returns the set's display title, defaulting to the capitalized set name.
 	SetTitle() string
 
@@ -181,6 +186,9 @@ type Enum interface {
 // Attribute describes a field declared on a model or exposed by an enumeration.
 type Attribute interface {
 	Node
+
+	// PreviousName returns the attribute's former local name, or an empty string if unspecified.
+	PreviousName() string
 
 	// Source returns the attribute's effective storage source, or nil if none is available.
 	Source() Source

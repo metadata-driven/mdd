@@ -18,6 +18,7 @@ type node struct {
 	root          *nodeRoot
 	kind          int
 	name          string
+	previousName  string
 	path          string
 	title         string
 	description   string
@@ -33,6 +34,7 @@ type node struct {
 	model         string
 	modelType     reflect.Type
 	set           string
+	previousSet   string
 	setTitle      string
 	toTitle       string
 	toDescription string
@@ -218,6 +220,7 @@ func (o *node) initialize(inlineEnum bool) {
 	case "sources":
 		o.conn = o.text("conn")
 	case "models":
+		o.previousName = o.optionalName("previous_name")
 		o.toTitle = o.text("to_title")
 		o.toDescription = o.text("to_description")
 		o.toIcon = o.text("to_icon")
@@ -228,8 +231,10 @@ func (o *node) initialize(inlineEnum bool) {
 		if o.set != "" && (!validTypePath(o.set) || strings.Contains(o.set, ".")) {
 			panic(fmt.Errorf("%s.set must be a local identifier", o.Path()))
 		}
+		o.previousSet = o.optionalName("previous_set")
 		o.setTitle = titleOrName(o.text("set_title"), o.set)
 	case "attrs":
+		o.previousName = o.optionalName("previous_name")
 		o.lookupQuery = o.text("lookup")
 		o.unit = o.text("unit")
 		o.multiline = optionalBool(o.raw, "multiline", o.path+".multiline")
@@ -258,6 +263,14 @@ func (o *node) text(key string) string {
 	return optionalString(o.raw, key, o.Path()+"."+key)
 }
 
+func (o *node) optionalName(key string) string {
+	name := o.text(key)
+	if name != "" {
+		validateName(name, o.Path()+"."+key)
+	}
+	return name
+}
+
 func titleOrName(title, name string) string {
 	if title != "" || name == "" {
 		return title
@@ -268,7 +281,7 @@ func titleOrName(title, name string) string {
 
 func validateName(name, location string) {
 	if name == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, ".[]<> \t\r\n") {
-		panic(fmt.Errorf("%s.name must be a nonempty local identifier", location))
+		panic(fmt.Errorf("%s must be a nonempty local identifier", location))
 	}
 }
 
@@ -279,7 +292,7 @@ func declarations[T Node](o *node, section string) []T {
 	for i, raw := range list {
 		child := o.newChild(raw, section)
 		name := child.Name()
-		validateName(name, fmt.Sprintf("%s.%s[%d]", o.Path(), section, i))
+		validateName(name, fmt.Sprintf("%s.%s[%d].name", o.Path(), section, i))
 		if names[name] {
 			panic(fmt.Errorf("duplicate %s name %q in %s", section, name, o.Path()))
 		}
@@ -416,7 +429,7 @@ func (o *node) attributeLayout() attributeLayout {
 			attr := o.newChild(raw, "attrs")
 			attr.group = group
 			name := attr.Name()
-			validateName(name, location)
+			validateName(name, location+".name")
 			if name == "id" {
 				panic(fmt.Errorf("%s.name: id is reserved for the generated model identifier", location))
 			}
@@ -439,7 +452,7 @@ func (o *node) attributeLayout() attributeLayout {
 				continue
 			}
 			group := o.newChild(raw, "groups")
-			validateName(group.Name(), location+".group")
+			validateName(group.Name(), location+".group.name")
 			if groups[group.Name()] {
 				panic(fmt.Errorf("duplicate group name %q in %s", group.Name(), o.Path()))
 			}
@@ -611,8 +624,10 @@ func (o *node) Register(typ reflect.Type) struct{} {
 
 func (o *node) ModelType() reflect.Type { return o.modelType }
 
-func (o *node) SetName() string  { return o.set }
-func (o *node) SetTitle() string { return o.setTitle }
+func (o *node) PreviousName() string { return o.previousName }
+func (o *node) SetName() string      { return o.set }
+func (o *node) PreviousSet() string  { return o.previousSet }
+func (o *node) SetTitle() string     { return o.setTitle }
 
 func (o *node) Type() TypeInfo {
 	return cached(o, cacheType, func() TypeInfo {
