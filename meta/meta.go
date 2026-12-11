@@ -6,6 +6,53 @@ import (
 	"github.com/goldic/js"
 )
 
+// Config is the root of a metadata document and provides access to its declarations.
+type Config interface {
+	Node
+
+	// Domains returns the declared domains in document order.
+	Domains() []Domain
+	// Sources returns the declared sources, with an in-memory source for enums when needed.
+	Sources() []Source
+	// DefaultSource returns the first declared source, or nil if none is declared.
+	DefaultSource() Source
+
+	// Version returns the metadata format version, defaulting to CurrentVersion.
+	Version() string
+	// Vars returns application-defined variables, or nil if vars is omitted or null.
+	Vars() js.Object
+
+	// PrimitiveTypes returns the built-in primitive types.
+	PrimitiveTypes() []Primitive
+	// Types returns primitive types, models, and enums, in that order.
+	Types() []Node
+	// Type returns the type at an exact path or the first match by name
+	// in Types order. It returns nil if there is no match.
+	Type(name string) Node
+
+	// Models returns the models in declaration order.
+	Models() []Model
+	// Model returns the model with the given metadata name or path,
+	// or nil if it is absent.
+	Model(name string) Model
+	// ModelByType returns the model registered for the given Go type,
+	// or nil if there is no unique match.
+	ModelByType(typ reflect.Type) Model
+
+	// Enums returns root enums followed by model-scoped enums in model declaration order.
+	Enums() []Enum
+	// Enum returns the enum at an exact path or the first match by name
+	// in Enums order. It returns nil if there is no match.
+	Enum(name string) Enum
+	// EnumItem returns an enum value by path, or nil if it is absent.
+	// The enum portion may be a full path or a short name accepted by Enum.
+	EnumItem(name string) EnumItem
+
+	// Attr returns the attribute at the given path, or nil if it is absent.
+	// Paths may follow references using field names or target model names.
+	Attr(name string) Attribute
+}
+
 // Node describes an entry in the metadata graph.
 type Node interface {
 	// Kind returns the node's role as one of the Kind constants.
@@ -69,53 +116,6 @@ const (
 	// KindGroup identifies a group of model attributes.
 	KindGroup
 )
-
-// Config is the root of a metadata document and provides access to its declarations.
-type Config interface {
-	Node
-
-	// Sources returns the declared sources, with an in-memory source for enums when needed.
-	Sources() []Source
-	// DefaultSource returns the first declared source, or nil if none is declared.
-	DefaultSource() Source
-	// Domains returns the declared domains in document order.
-	Domains() []Domain
-
-	// Version returns the metadata format version, defaulting to CurrentVersion.
-	Version() string
-	// Vars returns application-defined variables, or nil if vars is omitted or null.
-	Vars() js.Object
-
-	// Types returns primitive types, models, and enums, in that order.
-	Types() []Node
-	// PrimitiveTypes returns the built-in primitive types.
-	PrimitiveTypes() []Primitive
-	// Type returns the type at an exact path or the first match by name
-	// in Types order. It returns nil if there is no match.
-	Type(name string) Node
-
-	// Models returns the models in declaration order.
-	Models() []Model
-	// ModelByType returns the model registered for the given Go type,
-	// or nil if there is no unique match.
-	ModelByType(typ reflect.Type) Model
-	// Model returns the model with the given metadata name or path,
-	// or nil if it is absent.
-	Model(name string) Model
-
-	// Enums returns root enums followed by model-scoped enums in model declaration order.
-	Enums() []Enum
-	// Enum returns the enum at an exact path or the first match by name
-	// in Enums order. It returns nil if there is no match.
-	Enum(name string) Enum
-	// EnumItem returns an enum value by path, or nil if it is absent.
-	// The enum portion may be a full path or a short name accepted by Enum.
-	EnumItem(name string) EnumItem
-
-	// Attr returns the attribute at the given path, or nil if it is absent.
-	// Paths may follow references using field names or target model names.
-	Attr(name string) Attribute
-}
 
 // Domain classifies models and attributes by subject area.
 type Domain interface {
