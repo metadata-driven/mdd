@@ -12,6 +12,7 @@ import (
 
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/metadata-driven/mdd/driver"
+	"github.com/metadata-driven/mdd/driver/internal/rename"
 )
 
 // Connection provides access to a MySQL database.
@@ -125,8 +126,31 @@ func (c *Connection) OpenTransaction(ctx context.Context) (driver.Transaction, e
 
 // Rebase updates the database schema to match the configured schema.
 func (c *Connection) Rebase() (err error) {
-	//println("------- rebase for ", c.Params().String())
 	defer recoverError(&err)
+	ctx := context.Background()
+	conn := noErrVal(c.db.Conn(ctx))
+	defer conn.Close()
+	// DDL commits independently of transactions. Keep schema inspection and
+	// changes under a database-scoped lock on the same session.
+	const lockName = "SHA2(CONCAT('mdd:rebase:', IF(@@lower_case_table_names=0, DATABASE(), LOWER(DATABASE()))), 256)"
+	var locked sql.NullInt64
+	var tableCase int
+	noErr(conn.QueryRowContext(ctx, "SELECT GET_LOCK("+lockName+", 30), @@lower_case_table_names").Scan(&locked, &tableCase))
+	if locked.Int64 != 1 {
+		return fmt.Errorf("mysql: schema lock: %w", driver.ErrLock)
+	}
+	defer conn.ExecContext(ctx, "DO RELEASE_LOCK("+lockName+")")
+	tableKey := func(name string) string {
+		name = replEscName.Replace(name)
+		if tableCase != 0 {
+			name = strings.ToLower(name)
+		}
+		return name
+	}
+	plan, err := rename.Build(c.scheme, tableKey, columnKey)
+	if err != nil {
+		return fmt.Errorf("mysql: %w", err)
+	}
 
 	for _, tab := range c.scheme.Tables {
 		for _, idx := range tab.Indexes {
@@ -139,27 +163,62 @@ func (c *Connection) Rebase() (err error) {
 		}
 	}
 
-	tx := noErrVal(newTransaction(c, context.Background()))
-	defer tx.Rollback()
-	dbTabs := make(map[string]struct{})
+	tx := &transaction{conn: c, ctx: ctx, db: conn}
+	dbTabs := make(map[string]string)
 	for _, name := range tx.Tables() {
-		dbTabs[name] = struct{}{}
+		dbTabs[tableKey(name)] = name
+	}
+	// Check all rename conflicts before changing or removing any objects.
+	var tableRenames []rename.Pair
+	columnRenames := make(map[string][]rename.Pair)
+	for _, tab := range c.scheme.Tables {
+		storage := dbTabs[tableKey(tab.Name)]
+		if pair, ok := plan.Tables[tab.Name]; ok {
+			old := dbTabs[tableKey(pair.From)]
+			pending, err := pair.Pending(old != "", storage != "")
+			if err != nil {
+				return fmt.Errorf("mysql: %w", err)
+			}
+			if pending {
+				storage = old
+				tableRenames = append(tableRenames, rename.Pair{From: old, To: tab.Name})
+			}
+		}
+		if storage == "" || len(plan.Columns[tab.Name]) == 0 {
+			continue
+		}
+		columns := tx.columnsByName(storage)
+		for _, pair := range plan.Columns[tab.Name] {
+			old := columns[columnKey(pair.From)]
+			pending, err := pair.Pending(old != nil, columns[columnKey(pair.To)] != nil)
+			if err != nil {
+				return fmt.Errorf("mysql: table %q: %w", tab.Name, err)
+			}
+			if pending {
+				columnRenames[tab.Name] = append(columnRenames[tab.Name], rename.Pair{From: old.Name, To: pair.To})
+			}
+		}
+	}
+	for _, pair := range tableRenames {
+		tx.RenameTable(pair.From, pair.To)
+		delete(dbTabs, tableKey(pair.From))
+		dbTabs[tableKey(pair.To)] = pair.To
 	}
 	for _, tab := range c.scheme.Tables {
-		//println("- REBASE TABLE ", tab.Name)
-		if _, exists := dbTabs[tab.Name]; !exists {
+		if _, exists := dbTabs[tableKey(tab.Name)]; !exists {
 			tx.CreateTable(tab.Name)
 		}
-		dbCols := map[string]*dbColumnInfo{}
-		for _, col := range tx.TableColumns(tab.Name) {
-			dbCols[col.Name] = col
+		for _, pair := range columnRenames[tab.Name] {
+			tx.RenameColumn(tab.Name, pair.From, pair.To)
 		}
+		dbCols := tx.columnsByName(tab.Name)
 		for _, col := range tab.Columns {
 			if col.Name == "" {
 				slog.Warn("mysql: skipping column with empty name", "table", tab.Name, "column", col)
 				continue
 			}
-			if dbCol := dbCols[col.Name]; dbCol == nil {
+			key := columnKey(col.Name)
+			if dbCol := dbCols[key]; dbCol == nil {
 				tx.AddTableColumn(tab.Name, col)
 			} else {
 				if col.Type == driver.TypeJSON && dbCol.Type == "json" {
@@ -174,14 +233,14 @@ func (c *Connection) Rebase() (err error) {
 					tx.AlterTableColumn(tab.Name, col, "")
 				}
 			}
-			delete(dbCols, col.Name)
+			delete(dbCols, key)
 		}
 		//-- drop columns --
 		delete(dbCols, "id")
 		// todo: ?? delete by special comment ??
-		for name := range dbCols {
-			if !strings.HasPrefix(name, "_") { // extended columns
-				tx.DropTableColumn(tab.Name, name)
+		for _, col := range dbCols {
+			if !strings.HasPrefix(col.Name, "_") { // extended columns
+				tx.DropTableColumn(tab.Name, col.Name)
 			}
 		}
 
@@ -210,7 +269,6 @@ func (c *Connection) Rebase() (err error) {
 			}
 		}
 	}
-	noErr(tx.Commit())
 	return
 }
 

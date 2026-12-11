@@ -22,8 +22,13 @@ import (
 type transaction struct {
 	conn *Connection
 	ctx  context.Context
-	db   *sql.DB
+	db   schemaSession
 	dbTx *sql.Tx
+}
+
+type schemaSession interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
 var _ driver.SQLTransaction = (*transaction)(nil)
@@ -603,6 +608,8 @@ func escName(s string) string {
 	return "`" + replEscName.Replace(s) + "`"
 }
 
+func columnKey(name string) string { return strings.ToLower(replEscName.Replace(name)) }
+
 func escVal(v any) string {
 	switch v := v.(type) {
 	case bool:
@@ -701,14 +708,14 @@ func (t *transaction) normalizeNullColumn(table string, col *driver.Column, null
 }
 
 func (t *transaction) exec(query string) {
-	_, err := t.db.Exec(t.traceSQL(query))
+	_, err := t.db.ExecContext(t.ctx, t.traceSQL(query))
 	noErr(err)
 	//rowsAffected, err = res.RowsAffected()
 	//t.assertNoErr(err)
 }
 
 func (t *transaction) queryAll(query string, args ...any) (res []js.Array) {
-	rows := noErrVal(t.db.Query(t.traceSQL(query), args...))
+	rows := noErrVal(t.db.QueryContext(t.ctx, t.traceSQL(query), args...))
 	defer rows.Close()
 
 	cols := noErrVal(rows.Columns())
@@ -743,16 +750,15 @@ func (t *transaction) DropTable(tableName string) {
 }
 
 func (t *transaction) RenameTable(tableOldName, tableNewName string) {
-	tableOldName = strings.ToLower(tableOldName)
-	tableNewName = strings.ToLower(tableNewName)
-	if tableOldName == tableNewName {
-		return
-	}
 	t.exec(fmt.Sprintf(
 		"RENAME TABLE %s TO %s",
 		escName(tableOldName),
 		escName(tableNewName),
 	))
+}
+
+func (t *transaction) RenameColumn(table, oldName, newName string) {
+	t.exec(fmt.Sprintf("ALTER TABLE %s RENAME COLUMN %s TO %s", escName(table), escName(oldName), escName(newName)))
 }
 
 func (t *transaction) AddTableColumn(tableName string, col *driver.Column) {
@@ -838,6 +844,14 @@ func (t *transaction) TableColumns(tableName string) (cols []*dbColumnInfo) {
 		})
 	}
 	return
+}
+
+func (t *transaction) columnsByName(table string) map[string]*dbColumnInfo {
+	columns := map[string]*dbColumnInfo{}
+	for _, col := range t.TableColumns(table) {
+		columns[columnKey(col.Name)] = col
+	}
+	return columns
 }
 
 func (t *transaction) TableIndexes(tableName string) (idxs []*dbIndexInfo) {
