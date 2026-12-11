@@ -32,6 +32,28 @@ func schema() *driver.Database {
 	}}}
 }
 
+func TestSnapshotRenameKeepsSequence(t *testing.T) {
+	old := &mem.Snapshot{
+		Tables:    map[string]map[uint64]driver.DataObject{"players": {7: {"nickname": "Alice"}}},
+		Sequences: map[string]uint64{"players": 20},
+	}
+	schema := &driver.Database{Tables: []*driver.Table{{Name: "users", PreviousName: "players", Columns: []*driver.Column{
+		{Name: "display_name", PreviousName: "nickname", Type: driver.TypeString},
+	}}}}
+	var saved *mem.Snapshot
+	conn, err := mem.NewConnection(schema, old, func(s *mem.Snapshot) error { saved = s; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if saved == nil || saved.Tables["users"][7]["display_name"] != "Alice" || saved.Sequences["users"] != 20 || len(saved.Tables) != 1 {
+		t.Fatalf("migrated snapshot = %#v", saved)
+	}
+	if old.Tables["players"][7]["nickname"] != "Alice" || old.Sequences["players"] != 20 {
+		t.Fatal("the initial snapshot was changed")
+	}
+}
+
 func newConn(t *testing.T) driver.Connection {
 	t.Helper()
 	conn, err := driver.NewConnection(schema())

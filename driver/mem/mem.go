@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/metadata-driven/mdd/driver"
+	"github.com/metadata-driven/mdd/driver/internal/rename"
 )
 
 // Snapshot is the persisted state used by storage adapters built on mem.
@@ -69,7 +70,8 @@ func ValidateIndexes(schema *driver.Database) error {
 }
 
 // NewConnection creates an in-memory database, optionally initialized from a
-// snapshot. save may be supplied by a persistent adapter; it is called on commit.
+// snapshot. A persistent adapter can supply save to persist renamed snapshots
+// and subsequent commits.
 func NewConnection(schema *driver.Database, initial *Snapshot, save SaveFunc) (*Connection, error) {
 	if schema == nil {
 		schema = &driver.Database{}
@@ -80,6 +82,10 @@ func NewConnection(schema *driver.Database, initial *Snapshot, save SaveFunc) (*
 	c := &Connection{schema: schema, unique: make(map[*driver.Table][]uniqueIndex), gate: make(chan struct{}, 1), save: save}
 	c.gate <- struct{}{}
 	c.state = copySnapshot(initial)
+	renamed, err := renameSnapshot(schema, c.state)
+	if err != nil {
+		return nil, fmt.Errorf("mem: %w", err)
+	}
 	for _, table := range schema.Tables {
 		if table == nil || table.Name == "" {
 			return nil, errors.New("mem: invalid table")
@@ -117,7 +123,57 @@ func NewConnection(schema *driver.Database, initial *Snapshot, save SaveFunc) (*
 			}
 		}
 	}
+	if renamed && save != nil {
+		if err := save(copySnapshot(c.state)); err != nil {
+			return nil, err
+		}
+	}
 	return c, nil
+}
+
+func renameSnapshot(schema *driver.Database, snapshot *Snapshot) (bool, error) {
+	plan, err := rename.Build(schema, nil, nil)
+	if err != nil {
+		return false, err
+	}
+	changed := false
+	for _, table := range schema.Tables {
+		if pair, ok := plan.Tables[table.Name]; ok {
+			_, oldTable := snapshot.Tables[pair.From]
+			_, newTable := snapshot.Tables[pair.To]
+			_, oldSequence := snapshot.Sequences[pair.From]
+			_, newSequence := snapshot.Sequences[pair.To]
+			pending, err := pair.Pending(oldTable || oldSequence, newTable || newSequence)
+			if err != nil {
+				return false, err
+			}
+			if pending {
+				if oldTable {
+					snapshot.Tables[pair.To] = snapshot.Tables[pair.From]
+					delete(snapshot.Tables, pair.From)
+				}
+				if oldSequence {
+					snapshot.Sequences[pair.To] = snapshot.Sequences[pair.From]
+					delete(snapshot.Sequences, pair.From)
+				}
+				changed = true
+			}
+		}
+		pairs := plan.Columns[table.Name]
+		if len(pairs) == 0 {
+			continue
+		}
+		for id, row := range snapshot.Tables[table.Name] {
+			for _, pair := range pairs {
+				moved, err := rename.Move(row, pair)
+				if err != nil {
+					return false, fmt.Errorf("table %q, record %d: %w", table.Name, id, err)
+				}
+				changed = changed || moved
+			}
+		}
+	}
+	return changed, nil
 }
 
 // OpenTransaction starts an in-memory transaction controlled by ctx.
