@@ -242,7 +242,7 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 		obj := f.localName(receiver)
 		return fmt.Sprintf("func (%s *%s) ID() uint64 { return %s(%s) }", obj, name, call, obj)
 	}))
-	var setters, sets []member
+	var setters []member
 	for _, attr := range model.Attrs() {
 		if attr.Name() == "id" {
 			continue
@@ -258,13 +258,15 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 			if info.Target.Kind() != meta.KindModel {
 				return fmt.Errorf("%s: the Go runtime requires a model as the target of %s", attr.Path(), info.Expr)
 			}
-			sets = append(sets, methodMember(name, method, attr.Path(), func(f *sourceFile) string {
+			getter := methodMember(name, method, attr.Path(), func(f *sourceFile) string {
 				set := f.qualify(runtimeImport, "Set")
 				call := f.qualify(runtimeImport, "AttrSet")
 				obj := f.localName(receiver)
 				typ := g.names[info.Target.Path()]
 				return fmt.Sprintf("func (%s *%s) %s() *%s[%s] { return %s[%s](%s, %q) }", obj, name, method, set, typ, call, typ, obj, attr.Name())
-			}))
+			})
+			getter.moveToGroup = true
+			getters = append(getters, getter)
 		default:
 			getters = append(getters, methodMember(name, method, attr.Path(), func(f *sourceFile) string {
 				call := f.qualify(runtimeImport, "Attr")
@@ -290,10 +292,7 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 	if err := g.group(file, token.FUNC, false, accessorGroup(name, getters, false), getters...); err != nil {
 		return err
 	}
-	if err := g.group(file, token.FUNC, false, accessorGroup(name, setters, true), setters...); err != nil {
-		return err
-	}
-	return g.group(file, token.FUNC, false, accessorGroup(name, sets, false), sets...)
+	return g.group(file, token.FUNC, false, accessorGroup(name, setters, true), setters...)
 }
 
 func accessorGroup(receiver string, members []member, setter bool) func(*declaration) bool {

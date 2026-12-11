@@ -65,8 +65,9 @@ embeds and parses the YAML when generated.
 The generator reads declarations across the package, so a method can live in
 a separate file from its model. New predefined model item methods extend the
 group that starts with the model's set accessor on `Context`. Existing
-getter, setter, and enum groups are extended in place. Commented-out methods
-stay disabled.
+getter, setter, and enum groups are extended in place. Accessors for
+`set<T>` attributes join the model's getter group. Commented-out methods stay
+disabled.
 New model types get commented examples of `OnNew`, `OnDelete`, `OnCommit`, and
 `OnAfterCommit`. Uncomment a hook and edit it like any hand-written method.
 

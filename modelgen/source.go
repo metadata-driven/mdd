@@ -439,6 +439,21 @@ func (d *declaration) start() token.Pos {
 	return d.node.Pos()
 }
 
+func (d *declaration) remove() {
+	file := d.file
+	start := file.offset(d.start())
+	lineStart := strings.LastIndexByte(file.source[:start], '\n') + 1
+	if lineStart > 0 && strings.TrimSpace(file.source[lineStart:start]) == "" {
+		// Consume the preceding line break so insertions at the end still work.
+		start = lineStart - 1
+		if start > 0 && file.source[start-1] == '\r' {
+			start--
+		}
+	}
+	end, _ := file.lineEnd(d.node.End())
+	file.edits = append(file.edits, edit{start: start, end: end})
+}
+
 func (f *sourceFile) render() ([]byte, error) {
 	if len(f.edits) == 0 {
 		return nil, nil

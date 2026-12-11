@@ -19,10 +19,11 @@ type generator struct {
 }
 
 type member struct {
-	key    symbol
-	origin string
-	call   runtimeCall
-	code   func(*sourceFile) string
+	key         symbol
+	origin      string
+	call        runtimeCall
+	code        func(*sourceFile) string
+	moveToGroup bool
 }
 
 // Generate reads meta.yaml in dir and updates the Go package in place. Only
@@ -77,17 +78,7 @@ func (g *generator) prune(cfg meta.Config) {
 			if g.claimed[d.key] != "" || !d.managed() || !d.obsolete(cfg) {
 				continue
 			}
-			start := file.offset(d.start())
-			lineStart := strings.LastIndexByte(file.source[:start], '\n') + 1
-			if lineStart > 0 && strings.TrimSpace(file.source[lineStart:start]) == "" {
-				// Consume the preceding line break so insertions at the end still work.
-				start = lineStart - 1
-				if start > 0 && file.source[start-1] == '\r' {
-					start--
-				}
-			}
-			end, _ := file.lineEnd(d.node.End())
-			file.edits = append(file.edits, edit{start: start, end: end})
+			d.remove()
 		}
 	}
 }
@@ -132,7 +123,8 @@ func (d *declaration) obsolete(cfg meta.Config) bool {
 }
 
 func (g *generator) group(file *sourceFile, kind token.Token, block bool, matches func(*declaration) bool, members ...member) error {
-	var missing []member
+	anchor := g.pkg.groupEnd(file, matches)
+	var pending []member
 	for _, m := range members {
 		if m.key.name != "_" {
 			if !token.IsIdentifier(m.key.name) {
@@ -153,7 +145,7 @@ func (g *generator) group(file *sourceFile, kind token.Token, block bool, matche
 		switch len(found) {
 		case 0:
 			if !g.pkg.commented[m.key] {
-				missing = append(missing, m)
+				pending = append(pending, m)
 			}
 		case 1:
 			d := found[0]
@@ -164,6 +156,13 @@ func (g *generator) group(file *sourceFile, kind token.Token, block bool, matche
 				return fmt.Errorf("%s: %s for %s is in a build-constrained file", d.file.path, d.key.name, m.origin)
 			}
 			if d.managed() && d.key == m.key {
+				if m.moveToGroup && anchor != nil && d.file == anchor.file && d.start() > anchor.start() {
+					if fn, ok := d.node.(*ast.FuncDecl); ok && fn.Doc == nil {
+						d.remove()
+						pending = append(pending, m)
+						continue
+					}
+				}
 				code := m.code(d.file)
 				if d.blockSpec() {
 					code = strings.TrimPrefix(code, kind.String()+" ")
@@ -175,10 +174,9 @@ func (g *generator) group(file *sourceFile, kind token.Token, block bool, matche
 			return fmt.Errorf("%s: multiple declarations found for %s", m.origin, m.key.name)
 		}
 	}
-	if len(missing) == 0 {
+	if len(pending) == 0 {
 		return nil
 	}
-	anchor := g.pkg.groupEnd(file, matches)
 	pos, spacing, inBlock := len(file.source), "\n\n", false
 	if anchor != nil {
 		file = anchor.file
@@ -202,7 +200,7 @@ func (g *generator) group(file *sourceFile, kind token.Token, block bool, matche
 		}
 	}
 	var lines []string
-	for _, m := range missing {
+	for _, m := range pending {
 		code := m.code(file)
 		if inBlock || block && anchor == nil {
 			code = "\t" + strings.TrimPrefix(code, kind.String()+" ")
