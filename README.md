@@ -35,7 +35,12 @@ go get github.com/metadata-driven/mdd
 mkdir models
 ```
 
-The example uses in-memory storage, so its data lasts only as long as the application is open. Create these files in the `shop` directory:
+The example needs a running MySQL server. In `models/meta.yaml`, set the
+connection string for your MySQL account. The `?create` option tells MDD to
+create the `shop` database if it is missing, so the account needs permission
+to create it and manage its tables. Avatar files are stored in `./uploads`.
+
+Create the following files under `shop`.
 
 ```text
 shop/
@@ -61,45 +66,76 @@ The files in `models/` use `package models`; `main.go` imports that package. The
 name: shop
 
 sources:
-  - name: main
-    conn: 'mem:'
+  - name: maindb
+    conn: 'mysql://shop@127.0.0.1/shop?create'
+
+  - name: filedb
+    conn: 'file:./uploads'
 
 models:
   - name: user
-    source: main
     set: users
     title: User
+    source: maindb
+
     to_title: '@{{login}} ({{name}})'
     to_icon: '{{type.icon}}'
+
     attrs:
+      - name: created
+        type: datetime
+        index: regular
+
       - name: login
-        type: string
+        type: string(32)
+        index: unique
+
       - name: name
         type: string
+
       - name: type
+        title: User type
         type: enum
         items:
           - name: admin
             title: Administrator
-            icon: '⭐'
+            icon: 😎
           - name: customer
             title: Customer
-            icon: '👤'
+            icon: 👤
+
+      - name: ava
+        title: Avatar
+        type: file
+        source: filedb
+
       - name: orders
+        title: User orders
         type: set<order>
-        query: 'where(user={{id}}) order(amount desc)'
+        query: 'where(user={{id}}) order(created desc)'
 
   - name: order
-    source: main
     set: orders
+    source: maindb
+
     attrs:
+      - name: created
+        type: datetime
+
       - name: user
         type: user
+
       - name: amount
         type: number(12,2)
+
+    indexes:
+      - attrs: [user, created]
 ```
 
-The `user` model has a `type` enum and a computed `orders` set. Each order stores a reference to its user. The query on `orders` is evaluated for the particular user; `{{id}}` is replaced with that user's ID.
+MySQL stores users and orders and enforces unique logins. The user's `ava`
+attribute uses the file source. The `type` enum supplies a display icon, and
+the computed `orders` set finds that user's orders by ID and sorts them by
+amount.
 
 ### Embed the metadata
 
@@ -165,11 +201,13 @@ func (u *User) Context() *Context       { return mdd.Ctx[Context](u) }
 func (u *User) ID() uint64              { return mdd.ID(u) }
 func (u *User) Login() string           { return mdd.Attr[string](u, "login") }
 func (u *User) Name() string            { return mdd.Attr[string](u, "name") }
+func (u *User) Avatar() mdd.File        { return mdd.Attr[mdd.File](u, "ava") }
 func (u *User) Type() *UserType         { return mdd.Attr[*UserType](u, "type") }
 func (u *User) Orders() *mdd.Set[Order] { return mdd.AttrSet[Order](u, "orders") }
 
 func (u *User) SetLogin(v string) *User   { return mdd.SetAttr(u, "login", v) }
 func (u *User) SetName(v string) *User    { return mdd.SetAttr(u, "name", v) }
+func (u *User) SetAvatar(v any) *User     { return mdd.SetAttr(u, "ava", v) }
 func (u *User) SetType(v *UserType) *User { return mdd.SetAttr(u, "type", v) }
 
 // OnCommit runs before a changed user is committed.
@@ -218,7 +256,8 @@ func (o *Order) SetAmount(v float64) *Order { return mdd.SetAttr(o, "amount", v)
 
 ### Open the application and use the models
 
-**`main.go`** — create a user and an order inside a transaction:
+**`main.go`** opens the application and creates a sample user and order on the
+first run.
 
 ```go
 package main
@@ -231,6 +270,7 @@ import (
 	"example.com/shop/models"
 
 	"github.com/metadata-driven/mdd"
+	_ "github.com/metadata-driven/mdd/driver/mysql"
 )
 
 func main() {
@@ -242,15 +282,17 @@ func main() {
 	defer app.Close()
 
 	err = app.Execute(nil, func(ctx *models.Context) {
-		alice := ctx.Users().Add().
-			SetLogin("alice").SetName("Alice").SetType(models.UserTypeAdmin)
-		ctx.Orders().Add().SetUser(alice).SetAmount(42.50)
+		alice := ctx.Users().FindBy("login", "alice")
+		if alice == nil {
+			alice = ctx.Users().Add().
+				SetLogin("alice").SetName("Alice").SetType(models.UserTypeAdmin)
+			ctx.Orders().Add().SetUser(alice).SetAmount(42.50)
+		}
 
-		fmt.Println(alice.String())                       // @alice (Alice)
-		fmt.Println(alice.Icon())                         // ⭐
-		fmt.Println(alice.Type().Title())                 // Administrator
-		fmt.Println(alice.Type() == models.UserTypeAdmin) // true
-		fmt.Println(alice.Orders().Count())               // 1
+		fmt.Println(alice.String())         // @alice (Alice)
+		fmt.Println(alice.Icon())           // ⭐
+		fmt.Println(alice.Type().Title())   // Administrator
+		fmt.Println(alice.Orders().Count()) // 1
 	})
 	if err != nil {
 		slog.Error("run transaction", "err", err)
@@ -262,6 +304,7 @@ func main() {
 Run the example from the `shop` directory:
 
 ```sh
+go mod tidy
 go run .
 ```
 
@@ -271,7 +314,6 @@ Output:
 @alice (Alice)
 ⭐
 Administrator
-true
 1
 ```
 
@@ -430,16 +472,12 @@ Each run uses a new context and transaction. Log messages start with `[cron]` by
 
 ## Storage
 
-The main module registers the `mem`, `files`, `json` and `yaml` storage drivers. MySQL support is available in `github.com/metadata-driven/mdd/driver/mysql` and must be imported for registration. SQLite is a [separate Go module](driver/sqlite/go.mod), using the pure-Go `modernc.org/sqlite` driver; install and import `github.com/metadata-driven/mdd/driver/sqlite` when needed. Check its `go.mod` for its Go version requirement.
-
-For example, add one of these blank imports to **`main.go`** to register the database driver your application uses:
-
-```go
-import _ "github.com/metadata-driven/mdd/driver/mysql"
-
-// Or, after adding the separate SQLite module:
-import _ "github.com/metadata-driven/mdd/driver/sqlite"
-```
+The main module registers the `mem`, `file`, `json` and `yaml` storage
+drivers. The example imports `github.com/metadata-driven/mdd/driver/mysql`
+to register the MySQL driver. SQLite is a [separate Go module](driver/sqlite/go.mod)
+using the pure-Go `modernc.org/sqlite` driver. When using SQLite, install and
+import `github.com/metadata-driven/mdd/driver/sqlite` and check its `go.mod`
+for the Go version requirement.
 
 Choose a source using its connection string in metadata. Driver capabilities and database restrictions can differ, including support for indexes and full-text queries. See the [runtime reference](docs/runtime.md) and the driver packages for configuration and details.
 
