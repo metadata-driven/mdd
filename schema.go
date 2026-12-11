@@ -530,7 +530,7 @@ func (s *schema) indexItemIDs(items []meta.Item) error {
 
 func column(attr meta.Attribute) (*driver.Column, error) {
 	info := attr.Type()
-	col := &driver.Column{Name: attr.Name(), Options: copyOptions(attr.Options())}
+	col := &driver.Column{Name: attr.Name(), PreviousName: attr.PreviousName(), Options: copyOptions(attr.Options())}
 	if info.Collection {
 		col.Type = driver.TypeJSON
 		return col, nil
@@ -617,7 +617,7 @@ func (s *schema) convertModel(model meta.Model) error {
 		if name != tab.SourceName {
 			storage = newTable(source)
 		}
-		storage.Table = &driver.Table{Name: setName}
+		storage.Table = &driver.Table{Name: setName, PreviousName: model.PreviousSet()}
 		db.Tables = append(db.Tables, storage.Table)
 		s.tablesBySet[key] = storage
 		return storage, nil

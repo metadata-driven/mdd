@@ -28,6 +28,9 @@ type (
 		Options Options `json:"options,omitempty"`
 		Comment string  `json:"comment,omitempty"`
 
+		// PreviousName is the former table name in this database. Empty disables renaming.
+		PreviousName string `json:"previous_name,omitempty"`
+
 		Columns []*Column `json:"columns"`
 		Indexes []*Index  `json:"indexes,omitempty"`
 
@@ -40,6 +43,9 @@ type (
 		Name    string  `json:"name"`
 		Options Options `json:"options,omitempty"`
 		Comment string  `json:"comment,omitempty"`
+
+		// PreviousName is the former column name in this table. Empty disables renaming.
+		PreviousName string `json:"previous_name,omitempty"`
 
 		Type DataType `json:"type"`
 
