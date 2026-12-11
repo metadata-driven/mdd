@@ -11,16 +11,17 @@ var (
 	bindConfigType    = reflect.TypeFor[Config]()
 	bindModelType     = reflect.TypeFor[Model]()
 	bindEnumType      = reflect.TypeFor[Enum]()
+	bindEnumItemType  = reflect.TypeFor[EnumItem]()
 	bindAttributeType = reflect.TypeFor[Attribute]()
 	bindItemType      = reflect.TypeFor[Item]()
 )
 
-// Bind fills fields of type Config, Model, Enum, Attribute, or Item with nodes
-// from cfg. Named fields extend the enclosing path, and embedded metadata
+// Bind fills fields of type Config, Model, Enum, EnumItem, Attribute, or Item
+// with nodes from cfg. Named fields extend the enclosing path, and embedded metadata
 // interfaces use the enclosing path directly. Nested structs group fields
 // under a path. They can embed any of the metadata interfaces for that path.
-// Item fields under an embedded Attribute use its enum when the struct has
-// no embedded Enum. Bind returns the zero value on error.
+// EnumItem and Item fields under an embedded Attribute use its enum when the
+// struct has no embedded Enum. Bind returns the zero value on error.
 //
 // A named field such as LastSeen binds to last_seen by default. An mdd struct
 // tag overrides its local name or gives a dotted path from the root.
@@ -98,7 +99,7 @@ func bindField(value reflect.Value, field reflect.StructField, cfg Config, paren
 		return fmt.Errorf("meta: bind %s: empty mdd tag", fieldPath)
 	}
 	qualified := strings.Contains(path, ".")
-	if field.Type == bindItemType && attribute != nil {
+	if attribute != nil && (field.Type == bindEnumItemType || field.Type == bindItemType) {
 		enum := attribute.Enum()
 		if enum == nil {
 			return fmt.Errorf("meta: bind %s: attribute %q has no enum", fieldPath, attribute.Path())
@@ -133,6 +134,8 @@ func bindingNode(cfg Config, typ reflect.Type, path string) (Node, error) {
 		node = cfg.Model(path)
 	case bindEnumType:
 		node = cfg.Enum(path)
+	case bindEnumItemType:
+		node = cfg.EnumItem(path)
 	case bindAttributeType:
 		node = cfg.Attr(path)
 	case bindItemType:
