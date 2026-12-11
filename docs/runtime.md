@@ -562,9 +562,9 @@ may be opened again after reading or closing if it supports reopening.
 
 Model registration associates a Go type with a metadata model for sets and
 reference resolution. Models embed `mdd.Object` at any field position.
-`RegisterModel` and `RegisterEnum` validate the embedded interface and cache
-its field path. The factory uses that path to initialize new objects through
-reflection. Additional fields retain their zero values.
+`RegisterModel` validates the embedded interface and caches its field path.
+The factory uses that path to initialize new objects through reflection.
+Additional fields retain their zero values.
 
 `Object.Get(name)` reads model references as `mdd.Object` or `[]mdd.Object`,
 and enum references as `mdd.EnumItem` or `[]mdd.EnumItem`. It also returns an
@@ -684,35 +684,36 @@ func (o *Order) SetPaid(value bool) *Order { return mdd.SetAttr(o, "paid", value
 order.SetPaid(true).SetAmount(42.50)
 ```
 
-Enumerations are immutable values backed by metadata. Define the wrapper
-type and declare each value as a package variable:
+An enum value is a metadata node. The generator declares a package variable
+for each value and uses `mdd.EnumItem`, an alias of `meta.EnumItem`, in the
+attribute accessors:
 
 ```go
-type UserType struct { mdd.EnumItem }
+var UserTypeAdmin = Meta.EnumItem("user.type.admin")
 
-var UserTypeAdmin = mdd.Item[UserType](Meta, "user.type.admin")
+func (u *User) Type() mdd.EnumItem {
+    return mdd.Attr[mdd.EnumItem](u, "type")
+}
+
+func (u *User) SetType(v mdd.EnumItem) *User {
+    return mdd.SetAttr(u, "type", v)
+}
 ```
 
-`EnumItem` is a read-only interface with its own `Meta()` method returning
-`meta.Item`. It provides `ID`, `UID`, `Is`, `Name`, `Title`, `String`,
-`Description`, and `Icon`. Templates can read item data through `Get`.
-`Item` registers the wrapper type if needed and can be called before opening
-an application. Use `RegisterEnum` to register a wrapper without declaring a
-value. The first `Open()` initializes any remaining items of registered
-enums. Reading an enum attribute returns the same pointer as the package
-variable, so values can be compared with `==`.
-Use `mdd.Attr[mdd.EnumItem]` or `mdd.Attr[[]mdd.EnumItem]` to read registered
-enum references dynamically. Enum IDs in persistent configurations should be
-explicit and stable.
+Use `[]mdd.EnumItem` for collections. An enum attribute returns the same node
+as `Meta.EnumItem` for the value, so `user.Type() == UserTypeAdmin` compares
+them directly within the same configuration. A missing scalar value returns
+nil. The setter checks that each value belongs to the target enum and stores
+its numeric ID. Enum IDs in persistent configurations should be explicit and
+stable.
 
-Registrations belong to the specific `meta.Config`. They must be completed
-before the first application opens with that configuration. Run registrations,
-initial `Item()` calls, and the first `Open()` for each configuration sequentially
-during startup, before concurrent use. Registration panics for invalid paths,
-invalid types, or conflicting registrations. The low-level metadata API accepts
-a Go struct type, for example `model.Register(reflect.TypeFor[User]())`. For
-types bound directly through this API, MDD validates the factory when `Open()`
-prepares the schema.
+Model registrations belong to the specific `meta.Config`. Run registrations
+and the first `Open()` for each configuration sequentially during startup,
+before concurrent use. Registration panics for invalid paths, invalid types,
+or conflicting registrations. The low-level metadata API accepts a Go struct
+type, for example `model.Register(reflect.TypeFor[User]())`. For types bound
+directly through this API, MDD validates the factory when `Open()` prepares
+the schema.
 
 Each predefined model item has a generated method that looks up its effective
 ID in the model's set:

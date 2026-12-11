@@ -319,14 +319,8 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 		}
 	case meta.KindEnum:
 		enum := info.Target.(meta.Enum)
-		if dynamicObject {
-			panic(fmt.Errorf("mdd: %s references an enum; use mdd.EnumItem", attr.Path()))
-		}
 		if !dynamicEnumItem {
-			registered := ctx.schema.config.EnumByType(element.Elem())
-			if registered == nil || registered.Path() != enum.Path() {
-				panic(fmt.Errorf("mdd: enum type %v does not match %s", element, attr.Path()))
-			}
+			panic(fmt.Errorf("mdd: %s references an enum; use mdd.EnumItem", attr.Path()))
 		}
 		resolve = func(item any, path string) reflect.Value {
 			if item == nil {
@@ -336,7 +330,11 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 			if id == 0 {
 				return reflect.Zero(element)
 			}
-			return reflect.ValueOf(ctx.schema.enumItem(enum, id))
+			value := enum.ItemByID(id)
+			if value == nil {
+				panic(fmt.Errorf("mdd: %s has no item with ID %d", enum.Path(), id))
+			}
+			return reflect.ValueOf(value)
 		}
 	}
 	if !info.Collection {
@@ -481,17 +479,13 @@ func convertBinary(value any, target reflect.Type, name string) reflect.Value {
 type objectFactory struct {
 	typ         reflect.Type
 	objectField []int
-	enumItem    bool
 }
 
-func newObjectFactory(typ reflect.Type, isEnum bool) (objectFactory, error) {
+func newObjectFactory(typ reflect.Type) (objectFactory, error) {
 	if typ.Kind() != reflect.Struct {
 		return objectFactory{}, fmt.Errorf("mdd: invalid model type %v", typ)
 	}
 	fieldType := reflect.TypeFor[Object]()
-	if isEnum {
-		fieldType = reflect.TypeFor[EnumItem]()
-	}
 	field, ok := typ.FieldByName(fieldType.Name())
 	if !ok || !field.Anonymous || field.Type != fieldType {
 		return objectFactory{}, fmt.Errorf("mdd: type %v must embed %v", typ, fieldType)
@@ -504,7 +498,7 @@ func newObjectFactory(typ reflect.Type, isEnum bool) (objectFactory, error) {
 	if !model.Type().Implements(fieldType) {
 		return objectFactory{}, fmt.Errorf("mdd: type %v must implement %v", model.Type(), fieldType)
 	}
-	factory := objectFactory{typ: typ, objectField: field.Index, enumItem: isEnum}
+	factory := objectFactory{typ: typ, objectField: field.Index}
 	obj := new(object)
 	factory.bind(model, embedded, obj)
 	if obj.self.objectCore() != obj {
@@ -516,11 +510,7 @@ func newObjectFactory(typ reflect.Type, isEnum bool) (objectFactory, error) {
 func (f objectFactory) newObject() *object {
 	obj := new(object)
 	if f.typ == nil {
-		if f.enumItem {
-			obj.self = (*enumItem)(obj)
-		} else {
-			obj.self = obj
-		}
+		obj.self = obj
 		return obj
 	}
 	model := reflect.New(f.typ)
@@ -529,10 +519,6 @@ func (f objectFactory) newObject() *object {
 }
 
 func (f objectFactory) bind(model, embedded reflect.Value, obj *object) {
-	if f.enumItem {
-		embedded.Set(reflect.ValueOf((*enumItem)(obj)))
-	} else {
-		embedded.Set(reflect.ValueOf(obj))
-	}
+	embedded.Set(reflect.ValueOf(obj))
 	obj.self = model.Interface().(objectValue)
 }

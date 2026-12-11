@@ -15,16 +15,7 @@ func (g *generator) plan(cfg meta.Config) error {
 	models := cfg.Models()
 	enums := cfg.Enums()
 	for _, model := range models {
-		if err := g.bindName(model, goName(model.Name()), "RegisterModel", model.Items()); err != nil {
-			return err
-		}
-	}
-	for _, enum := range enums {
-		fallback := goName(enum.Name())
-		if owner := enum.Parent(); owner.Kind() == meta.KindModel {
-			fallback = goName(owner.Name()) + fallback
-		}
-		if err := g.bindName(enum, fallback, "RegisterEnum", enum.Items()); err != nil {
+		if err := g.bindModelName(model); err != nil {
 			return err
 		}
 	}
@@ -42,26 +33,15 @@ func (g *generator) plan(cfg meta.Config) error {
 	return nil
 }
 
-func (g *generator) bindName(node meta.Node, fallback, register string, items []meta.Item) error {
-	var name string
-	for _, d := range g.pkg.calls[runtimeCall{name: register, path: node.Path()}] {
+func (g *generator) bindModelName(model meta.Model) error {
+	name := goName(model.Name())
+	for _, d := range g.pkg.calls[runtimeCall{name: "RegisterModel", path: model.Path()}] {
 		name = d.target
 	}
-	for _, item := range items {
-		for _, d := range g.pkg.calls[runtimeCall{name: "Item", path: item.Path()}] {
-			if name != "" && name != d.target {
-				return fmt.Errorf("%s is bound to both %s and %s", node.Path(), name, d.target)
-			}
-			name = d.target
-		}
-	}
-	if name == "" {
-		name = fallback
-	}
 	if !token.IsIdentifier(name) || name == "_" {
-		return fmt.Errorf("%s cannot be represented as a Go type name", node.Path())
+		return fmt.Errorf("%s cannot be represented as a Go type name", model.Path())
 	}
-	g.names[node.Path()] = name
+	g.names[model.Path()] = name
 	return nil
 }
 
@@ -127,48 +107,45 @@ func (g *generator) application(contextFile *sourceFile) error {
 }
 
 func (g *generator) enums(enums []meta.Enum) error {
-	if len(enums) == 0 {
-		return nil
-	}
-	file, err := g.pkg.file("enums.go")
-	if err != nil {
-		return err
-	}
-	var types []member
 	for _, enum := range enums {
-		types = append(types, typeMember(g.names[enum.Path()], enum.Path(), "EnumItem"))
-	}
-	if err := g.group(file, token.TYPE, false, func(d *declaration) bool { return embeds(d, "EnumItem") }, types...); err != nil {
-		return err
-	}
-	for _, enum := range enums {
-		name := g.names[enum.Path()]
-		if err := g.enumItems(file, enum, name); err != nil {
+		items := enum.Items()
+		if len(items) == 0 {
+			continue
+		}
+		file, err := g.pkg.file("enums.go")
+		if err != nil {
+			return err
+		}
+		name := goName(enum.Name())
+		if owner := enum.Parent(); owner.Kind() == meta.KindModel {
+			name = g.names[owner.Path()] + name
+		}
+		values := make([]member, 0, len(items))
+		for _, item := range items {
+			name := name + goName(item.Name())
+			path := item.Path()
+			call := runtimeCall{name: "EnumItem", path: path}
+			if ds := g.pkg.calls[call]; len(ds) == 1 && ds[0].key.name != "_" {
+				name = ds[0].key.name
+			}
+			values = append(values, member{
+				key:    symbol{name: name},
+				origin: path,
+				call:   call,
+				code: func(*sourceFile) string {
+					return fmt.Sprintf("var %s = Meta.EnumItem(%q)", name, path)
+				},
+			})
+		}
+		matches := func(d *declaration) bool {
+			dot := strings.LastIndexByte(d.call.path, '.')
+			return d.call.name == "EnumItem" && dot >= 0 && d.call.path[:dot] == enum.Path()
+		}
+		if err := g.group(file, token.VAR, len(values) > 1, matches, values...); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func (g *generator) enumItems(file *sourceFile, enum meta.Enum, name string) error {
-	items := enum.Items()
-	if len(items) == 0 {
-		return g.group(file, token.VAR, false, nil, bindingMember("_", name, "RegisterEnum", enum.Path()))
-	}
-	values := make([]member, 0, len(items))
-	for _, item := range items {
-		m := bindingMember(name+goName(item.Name()), name, "Item", item.Path())
-		if ds := g.pkg.calls[m.call]; len(ds) == 1 && ds[0].key.name != "_" {
-			// Keep the public name of an existing binding.
-			m.key = ds[0].key
-		}
-		values = append(values, m)
-	}
-	matches := func(d *declaration) bool {
-		dot := strings.LastIndexByte(d.call.path, '.')
-		return d.call.name == "Item" && d.target == name && dot >= 0 && d.call.path[:dot] == enum.Path()
-	}
-	return g.group(file, token.VAR, len(values) > 1, matches, values...)
 }
 
 func modelItemMethods(name, setMethod string, items []meta.Item) []member {
@@ -177,7 +154,7 @@ func modelItemMethods(name, setMethod string, items []meta.Item) []member {
 		method := name + goName(item.Name())
 		methods = append(methods, methodMember("Context", method, item.Path(), func(f *sourceFile) string {
 			ctx := f.localName("ctx")
-			return fmt.Sprintf("func (%s *Context) %s() *%s { return %s.%s().Get(%v) }",
+			return fmt.Sprintf("func (%s *Context) %s() *%s { return %s.%s().Get(%d) }",
 				ctx, method, name, ctx, setMethod, item.ItemID())
 		}))
 	}
@@ -349,7 +326,9 @@ func accessorGroup(receiver string, members []member, setter bool) func(*declara
 
 func (g *generator) attrType(file *sourceFile, info meta.TypeInfo) string {
 	var typ string
-	if info.IsReference() {
+	if info.Target != nil && info.Target.Kind() == meta.KindEnum {
+		typ = file.qualify(runtimeImport, "EnumItem")
+	} else if info.IsReference() {
 		typ = "*" + g.names[info.Target.Path()]
 	} else {
 		switch info.PrimitiveTypeName() {

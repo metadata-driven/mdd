@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"reflect"
 	"slices"
-	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/metadata-driven/mdd/driver"
@@ -25,7 +26,6 @@ type schema struct {
 	tables         map[string]*metaTable
 	tablesBySet    map[[2]string]*metaTable // Keyed by set name and source name.
 	prepared       bool
-	enumItems      map[meta.Enum]map[uint64]EnumItem
 	factories      map[reflect.Type]objectFactory
 	queries        sync.Map
 	queryTemplates *templateCache
@@ -40,7 +40,6 @@ func schemaByConfig(config meta.Config) *schema {
 	}
 	s := &schema{
 		config:    config,
-		enumItems: make(map[meta.Enum]map[uint64]EnumItem),
 		factories: make(map[reflect.Type]objectFactory),
 	}
 	schemas[config] = s
@@ -55,16 +54,13 @@ func (s *schema) prepare() error {
 		return fmt.Errorf("convert metadata: %w", err)
 	}
 	for _, model := range s.config.Models() {
-		factory, err := s.factoryFor(model, model.ModelType())
+		factory, err := s.factoryFor(model.ModelType())
 		if err != nil {
 			return fmt.Errorf("schema: model %s: %w", model.Path(), err)
 		}
 		s.tables[model.Name()].factory = factory
 	}
 	if err := s.warmTemplates(); err != nil {
-		return err
-	}
-	if err := s.prepareEnums(); err != nil {
 		return err
 	}
 	s.prepared = true
@@ -82,58 +78,20 @@ func (s *schema) metaTableByType(typ reflect.Type) *metaTable {
 	panic(fmt.Errorf("mdd: unknown model type %v", typ))
 }
 
-func (s *schema) factoryFor(owner meta.Node, typ reflect.Type) (objectFactory, error) {
-	isEnum := owner.Kind() == meta.KindEnum
+func (s *schema) factoryFor(typ reflect.Type) (objectFactory, error) {
 	if typ == nil {
-		return objectFactory{enumItem: isEnum}, nil
+		return objectFactory{}, nil
 	}
 	factory, ok := s.factories[typ]
-	if !ok || factory.enumItem != isEnum {
+	if !ok {
 		var err error
-		factory, err = newObjectFactory(typ, isEnum)
+		factory, err = newObjectFactory(typ)
 		if err != nil {
 			return objectFactory{}, err
 		}
 		s.factories[typ] = factory
 	}
 	return factory, nil
-}
-
-func (s *schema) prepareEnums() error {
-	for _, enum := range s.config.Enums() {
-		factory, err := s.factoryFor(enum, enum.ModelType())
-		if err != nil {
-			return fmt.Errorf("schema: enum %s: %w", enum.Path(), err)
-		}
-		for _, item := range enum.Items() {
-			s.ensureEnumItem(enum, item, s.itemIDs[item.Path()], factory)
-		}
-	}
-	return nil
-}
-
-func (s *schema) ensureEnumItem(enum meta.Enum, item meta.Item, id uint64, factory objectFactory) EnumItem {
-	items := s.enumItems[enum]
-	if existing := items[id]; existing != nil {
-		return existing
-	}
-	if items == nil {
-		items = make(map[uint64]EnumItem)
-		s.enumItems[enum] = items
-	}
-	obj := factory.newObject()
-	obj.item, obj.id = item, id
-	value := obj.self.(EnumItem)
-	items[id] = value
-	return value
-}
-
-func (s *schema) enumItem(enum meta.Enum, id uint64) EnumItem {
-	item := s.enumItems[enum][id]
-	if item == nil {
-		panic(fmt.Errorf("mdd: %s has no item with ID %d", enum.Path(), id))
-	}
-	return item
 }
 
 func (s *schema) convertQuery(q *xquery.Query) *driver.Query {
@@ -311,15 +269,8 @@ func castQueryValues(attr *metaAttribute, values []any) []any {
 	}
 	result := make([]any, len(values))
 	for i, value := range values {
-		if attr != nil && attr.Type().Target != nil && attr.Type().Target.Kind() == meta.KindEnum {
-			if itemName, ok := value.(string); ok {
-				for _, item := range attr.Type().Target.(meta.Enum).Items() {
-					if item.Name() == itemName || item.Path() == itemName {
-						value = item.ItemID()
-						break
-					}
-				}
-			}
+		if attr != nil && attr.Enum() != nil {
+			value = enumQueryValue(attr, value)
 		}
 		value = driver.Cast(value, typ, false)
 		switch typ {
@@ -329,6 +280,19 @@ func castQueryValues(attr *metaAttribute, values []any) []any {
 		result[i] = value
 	}
 	return result
+}
+
+func enumQueryValue(attr *metaAttribute, value any) any {
+	switch v := value.(type) {
+	case EnumItem:
+		return attr.enumValueID(v)
+	case string:
+		enum := attr.Enum()
+		if item := enum.Item(strings.TrimPrefix(v, enum.Path()+".")); item != nil {
+			return item.ItemID()
+		}
+	}
+	return value
 }
 
 func collectionElementType(info meta.TypeInfo) driver.DataType {
@@ -360,15 +324,8 @@ func castCollectionQueryValues(attr *metaAttribute, values []any) []any {
 	typ := collectionElementType(info)
 	items := make([]any, len(values))
 	for i, value := range values {
-		if info.Target.Kind() == meta.KindEnum {
-			if name, ok := value.(string); ok {
-				for _, item := range info.Target.(meta.Enum).Items() {
-					if item.Name() == name || item.Path() == name {
-						value = item.ItemID()
-						break
-					}
-				}
-			}
+		if attr.Enum() != nil {
+			value = enumQueryValue(attr, value)
 		}
 		items[i] = value
 	}
@@ -431,6 +388,20 @@ func (a *metaAttribute) storageTable() *metaTable {
 	return a.table
 }
 
+func (a *metaAttribute) enumValueID(value any) any {
+	if nilModel(value) {
+		return nil
+	}
+	enum := a.Enum()
+	if item, ok := value.(EnumItem); ok && item.Parent() == enum {
+		id := item.ItemID()
+		if enum.ItemByID(id) == item {
+			return id
+		}
+	}
+	panic(NewHTTPError(http.StatusUnprocessableEntity, fmt.Sprintf("mdd: %s requires an item of %s", a.Path(), enum.Path())))
+}
+
 // schemaItem is a predefined record for one source and table.
 // Its values contain only fields stored in that source and exclude the ID.
 type schemaItem struct {
@@ -475,13 +446,15 @@ func (s *schema) convert() (err error) {
 	}
 	// Collect normalized item IDs before resolving references to predefined items.
 	for _, model := range cfg.Models() {
-		if err := s.indexItemIDs(model.Items()); err != nil {
+		if err := indexModelItemIDs(s.itemIDs, model.Items()); err != nil {
 			return err
 		}
 	}
 	for _, enum := range cfg.Enums() {
-		if err := s.indexItemIDs(enum.Items()); err != nil {
-			return err
+		for _, item := range enum.Items() {
+			if item.ItemID() == 0 {
+				return fmt.Errorf("schema: %s has invalid uint64 id 0", item.Path())
+			}
 		}
 	}
 	for _, model := range cfg.Models() {
@@ -508,22 +481,18 @@ func copyOptions(in map[string]any) driver.Options {
 	return out
 }
 
-func (s *schema) indexItemIDs(items []meta.Item) error {
-	seen := map[uint64]string{}
+func indexModelItemIDs(ids map[string]uint64, items []meta.Item) error {
+	byID := make(map[uint64]meta.Item, len(items))
 	for _, item := range items {
-		v := item.ItemID()
-		if v == nil {
-			return fmt.Errorf("schema: %s has no normalized id", item.Path())
+		id := item.ItemID()
+		if id == 0 {
+			return fmt.Errorf("schema: %s has invalid uint64 id 0", item.Path())
 		}
-		id, err := strconv.ParseUint(fmt.Sprint(v), 10, 64)
-		if err != nil || id == 0 {
-			return fmt.Errorf("schema: %s has invalid uint64 id %v", item.Path(), v)
+		if prior, ok := byID[id]; ok {
+			return fmt.Errorf("schema: %s and %s have duplicate id %d", prior.Path(), item.Path(), id)
 		}
-		if prior, ok := seen[id]; ok {
-			return fmt.Errorf("schema: %s and %s have duplicate id %d", prior, item.Path(), id)
-		}
-		seen[id] = item.Path()
-		s.itemIDs[item.Path()] = id
+		byID[id] = item
+		ids[item.Path()] = id
 	}
 	return nil
 }
@@ -779,10 +748,9 @@ func (s *schema) itemScalarValue(info meta.TypeInfo, v any) (any, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid enum value %v", v)
 		}
-		for _, item := range info.Target.(meta.Enum).Items() {
-			if name == item.Name() || name == item.Path() {
-				return s.itemIDs[item.Path()], nil
-			}
+		enum := info.Target.(meta.Enum)
+		if item := enum.Item(strings.TrimPrefix(name, enum.Path()+".")); item != nil {
+			return item.ItemID(), nil
 		}
 		return nil, fmt.Errorf("unknown enum value %q", name)
 	case meta.KindModel:

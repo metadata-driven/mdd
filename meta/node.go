@@ -24,7 +24,7 @@ type node struct {
 	description   string
 	icon          string
 	options       js.Object
-	itemID        any
+	itemID        uint64
 	itemData      js.Object
 	conn          string
 	lookupQuery   string
@@ -53,10 +53,55 @@ var (
 	_ Source    = (*node)(nil)
 	_ Attribute = (*node)(nil)
 	_ Group     = (*node)(nil)
-	_ Enum      = (*node)(nil)
+	_ Enum      = (*enumNode)(nil)
 	_ Item      = (*node)(nil)
 	_ Index     = (*node)(nil)
 )
+
+type nodeView interface {
+	Node
+	baseNode() *node
+	warmCache()
+}
+
+type enumNode struct {
+	nodeView
+	itemsByID map[uint64]EnumItem // Populated while building the metadata tree.
+}
+
+func (o *enumNode) Items() []EnumItem {
+	base := o.baseNode()
+	return cached(base, cacheItems, func() []EnumItem {
+		items, byID := declaredItems[EnumItem](base)
+		o.itemsByID = byID
+		return items
+	})
+}
+
+func (o *enumNode) Item(name string) EnumItem {
+	item := o.Lookup(o.Path() + "." + name)
+	if item != nil && item.Kind() == KindItem && item.Parent() == o {
+		return item.(EnumItem)
+	}
+	return nil
+}
+
+func (o *enumNode) ItemByID(id uint64) EnumItem {
+	return o.itemsByID[id]
+}
+
+func (o *node) baseNode() *node { return o }
+
+func (o *node) enumNode() *enumNode {
+	return cached(o, cacheEnumNode, func() *enumNode { return &enumNode{nodeView: o} })
+}
+
+func (o *node) publicNode() Node {
+	if o.kind == KindEnum {
+		return o.enumNode()
+	}
+	return o
+}
 
 const (
 	cacheChildren = iota
@@ -64,6 +109,7 @@ const (
 	cacheTypes
 	cacheEnums
 	cacheLocalEnums
+	cacheEnumNode
 	cacheDomains
 	cacheModels
 	cacheDeclaredSources
@@ -102,7 +148,7 @@ func (o *node) Multiline() bool     { return o.multiline }
 func (o *node) Required() bool      { return o.required }
 func (o *node) Model() string       { return o.model }
 
-func (o *node) ItemID() any { return o.itemID }
+func (o *node) ItemID() uint64 { return o.itemID }
 
 func (o *node) IndexType() IndexType { return o.indexType }
 
@@ -121,7 +167,7 @@ func (o *node) Parent() Node {
 	if o.parent.kind == KindConfig {
 		return o.root
 	}
-	return o.parent
+	return o.parent.publicNode()
 }
 
 func (o *node) Lookup(path string) Node { return o.root.Lookup(path) }
@@ -298,7 +344,7 @@ func declarations[T Node](o *node, section string) []T {
 			panic(fmt.Errorf("duplicate %s name %q in %s", section, name, o.Path()))
 		}
 		names[name] = true
-		result = append(result, any(child).(T))
+		result = append(result, child.publicNode().(T))
 	}
 	return result
 }
@@ -322,7 +368,7 @@ func (o *node) Children() []Node {
 			result = appendNodes(result, o.Items())
 		case "enums":
 			result = appendNodes(result, o.Attrs())
-			result = appendNodes(result, o.Items())
+			result = appendNodes(result, o.enumNode().Items())
 		}
 		return result
 	})
@@ -442,7 +488,7 @@ func (o *node) attributeLayout() attributeLayout {
 			if attr.parsedType.isEnum {
 				enum := &node{raw: raw, section: "enums", parent: o, root: o.root}
 				enum.initialize(true)
-				result.enums = append(result.enums, enum)
+				result.enums = append(result.enums, enum.enumNode())
 			}
 			return attr
 		}
@@ -470,37 +516,37 @@ func (o *node) attributeLayout() attributeLayout {
 }
 
 func (o *node) Items() []Item {
+	if o.kind != KindModel {
+		return nil
+	}
 	return cached(o, cacheItems, func() []Item {
-		if o.section != "models" && o.Kind() != KindEnum {
-			return nil
-		}
-		items := declarations[Item](o, "items")
-		seen := map[string]string{}
-		for i, item := range items {
-			entry := item.(*node)
-			id, explicit := entry.raw["id"]
-			if !explicit {
-				id = uint64(i + 1)
-			}
-			if id == nil {
-				panic(fmt.Errorf("%s.id must not be null", item.Path()))
-			}
-			unsigned := validationInteger(id, false)
-			if o.Kind() == KindEnum && !unsigned {
-				panic(fmt.Errorf("%s.id must be an unsigned integer", item.Path()))
-			}
-			key := fmt.Sprintf("%T:%v", id, id)
-			if unsigned {
-				key = fmt.Sprintf("number:%v", id)
-			}
-			if previous, ok := seen[key]; ok {
-				panic(fmt.Errorf("%s and %s have duplicate item id %v", previous, item.Path(), id))
-			}
-			seen[key] = item.Path()
-			entry.itemID = id
-		}
+		items, _ := declaredItems[Item](o)
 		return items
 	})
+}
+
+func declaredItems[T Node](o *node) ([]T, map[uint64]T) {
+	items := declarations[T](o, "items")
+	byID := make(map[uint64]T, len(items))
+	for i, item := range items {
+		entry := Node(item).(nodeView).baseNode()
+		id := uint64(i + 1)
+		if raw, explicit := entry.raw["id"]; explicit {
+			if raw == nil {
+				panic(fmt.Errorf("%s.id must not be null", item.Path()))
+			}
+			if !validationInteger(raw, false) {
+				panic(fmt.Errorf("%s.id must be an unsigned integer", item.Path()))
+			}
+			id = reflect.ValueOf(raw).Convert(reflect.TypeFor[uint64]()).Uint()
+		}
+		if previous, ok := byID[id]; ok {
+			panic(fmt.Errorf("%s and %s have duplicate item id %d", previous.Path(), item.Path(), id))
+		}
+		byID[id] = item
+		entry.itemID = id
+	}
+	return items, byID
 }
 
 func (o *node) Indexes() []Index {
@@ -540,9 +586,6 @@ func (o *node) Indexes() []Index {
 
 func (o *node) Source() Source {
 	return cached(o, cacheSource, func() Source {
-		if o.section == "items" {
-			return o.parent.Source()
-		}
 		if o.kind == KindEnum {
 			return o.enumSource()
 		}
@@ -592,8 +635,8 @@ func (o *node) resolveSource(name string) Source {
 }
 
 func (o *node) Register(typ reflect.Type) struct{} {
-	if o.kind != KindModel && o.kind != KindEnum {
-		panic(fmt.Errorf("meta: %q is not a model or enum", o.path))
+	if o.kind != KindModel {
+		panic(fmt.Errorf("meta: %q is not a model", o.path))
 	}
 	if typ == nil || typ.Kind() != reflect.Struct {
 		panic(fmt.Errorf("meta: %q requires a Go struct type", o.path))
@@ -605,14 +648,8 @@ func (o *node) Register(typ reflect.Type) struct{} {
 		panic(fmt.Errorf("meta: %q already registered as %v", o.path, o.modelType))
 	}
 	registry := o.root.modelByGoType
-	if previous, found := registry[typ]; found {
-		if o.kind == KindEnum || previous != nil && previous.kind == KindEnum {
-			if previous == nil {
-				panic(fmt.Errorf("meta: Go type %v is already registered by multiple models", typ))
-			}
-			panic(fmt.Errorf("meta: Go type %v already registered as %s", typ, previous.path))
-		}
-		// Regular models can share a Go type. Lookup by Go type is ambiguous.
+	if _, found := registry[typ]; found {
+		// Models can share a Go type. Lookup by Go type is ambiguous.
 		registry[typ] = nil
 	} else {
 		registry[typ] = o
@@ -697,9 +734,6 @@ func (o *node) warmCache() {
 		o.Source()
 		o.Query()
 	case KindEnum:
-		o.Items()
-		o.Source()
-	case KindItem:
 		o.Source()
 	case KindIndex:
 		attrs := o.Attrs()
@@ -791,9 +825,7 @@ func (o *node) validateItems() {
 	for _, attr := range o.Attrs() {
 		attrs[attr.Name()] = attr
 	}
-	id := attrs["id"]
 	for _, item := range o.Items() {
-		validationAttributeValue(id, item.ItemID(), item.Path()+".id")
 		data := item.Data()
 		for _, key := range data.Keys() {
 			attr := attrs[key]

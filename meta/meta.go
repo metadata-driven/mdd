@@ -105,15 +105,12 @@ type Config interface {
 
 	// Enums returns root enums followed by model-scoped enums in model declaration order.
 	Enums() []Enum
-	// EnumByType returns the enum registered for the given Go type,
-	// or nil if none is registered.
-	EnumByType(typ reflect.Type) Enum
 	// Enum returns the enum at an exact path or the first match by name
 	// in Enums order. It returns nil if there is no match.
 	Enum(name string) Enum
 	// EnumItem returns an enum value by path, or nil if it is absent.
 	// The enum portion may be a full path or a short name accepted by Enum.
-	EnumItem(name string) Item
+	EnumItem(name string) EnumItem
 
 	// Attr returns the attribute at the given path, or nil if it is absent.
 	// Paths may follow references using field names or target model names.
@@ -179,13 +176,20 @@ type Model interface {
 type Enum interface {
 	Node
 
-	// ModelType returns the registered Go struct type, or nil if none is registered.
-	ModelType() reflect.Type
-	// Register binds a Go struct type during sequential configuration setup.
-	Register(reflect.Type) struct{}
-
 	// Items returns the enum values in declaration order.
-	Items() []Item
+	Items() []EnumItem
+	// Item returns the value with the given local name, or nil if it is absent.
+	Item(name string) EnumItem
+	// ItemByID returns the value with the given ID, or nil if it is absent.
+	ItemByID(id uint64) EnumItem
+}
+
+// EnumItem describes a value declared in an enumeration.
+type EnumItem interface {
+	Node
+
+	// ItemID returns the explicit or positional identifier.
+	ItemID() uint64
 }
 
 // Attribute describes a field declared on a model or exposed by an enumeration.
@@ -235,17 +239,14 @@ type Group interface {
 	Attrs() []Attribute
 }
 
-// Item describes a predefined model item or an enum value.
+// Item describes a predefined model item.
 type Item interface {
 	Node
-
-	// Source returns the storage source inherited from the enclosing model or enum.
-	Source() Source
 
 	// Model returns the enclosing model's name, or an empty string if there is none.
 	Model() string
 	// ItemID returns the explicit or positional identifier.
-	ItemID() any
+	ItemID() uint64
 	// Data returns the item's declared data.
 	Data() js.Object
 }

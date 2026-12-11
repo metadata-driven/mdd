@@ -38,15 +38,14 @@ models:
 		want []string
 	}{
 		{"enums.go", []string{
-			`mdd.Item[Status](Meta, "status.active")`,
-			`mdd.RegisterEnum[Category](Meta, "category")`,
-			`mdd.Item[UserRole](Meta, "user.role.admin")`,
-			`mdd.Item[UserPermission](Meta, "user.permission.read")`,
+			`Meta.EnumItem("status.active")`,
+			`Meta.EnumItem("user.role.admin")`,
+			`Meta.EnumItem("user.permission.read")`,
 		}},
 		{"user.go", []string{
-			`mdd.Attr[*Status](u, "status")`,
-			`mdd.Attr[[]*Status](u, "history")`,
-			`mdd.Attr[*UserRole](u, "role")`,
+			`mdd.Attr[mdd.EnumItem](u, "status")`,
+			`mdd.Attr[[]mdd.EnumItem](u, "history")`,
+			`mdd.Attr[mdd.EnumItem](u, "role")`,
 		}},
 	} {
 		data, err := os.ReadFile(filepath.Join(dir, file.name))

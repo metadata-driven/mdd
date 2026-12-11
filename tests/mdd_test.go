@@ -59,10 +59,10 @@ func (app *App) initTestData() {
 		alice := ctx.Users().Add().SetLogin("alice")
 		bob := ctx.Users().Add().SetLogin("bob").SetManager(alice)
 
-		ctx.Orders().Add().SetUser(alice).SetAmount(101.01).SetStatus(1)
-		ctx.Orders().Add().SetUser(alice).SetAmount(102.02).SetStatus(2)
-		ctx.Orders().Add().SetUser(alice).SetAmount(103.03).SetStatus(2)
-		ctx.Orders().Add().SetUser(alice).SetAmount(104.04).SetStatus(3)
+		ctx.Orders().Add().SetUser(alice).SetAmount(101.01).SetStatus(OrderStatusDraft)
+		ctx.Orders().Add().SetUser(alice).SetAmount(102.02).SetStatus(OrderStatusPlaced)
+		ctx.Orders().Add().SetUser(alice).SetAmount(103.03).SetStatus(OrderStatusPlaced)
+		ctx.Orders().Add().SetUser(alice).SetAmount(104.04).SetStatus(OrderStatusCancelled)
 
 		ctx.Orders().Add().SetUser(bob).SetAmount(200.00)
 		ctx.Orders().Add().SetUser(bob).SetAmount(201.00)

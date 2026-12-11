@@ -202,13 +202,13 @@ func (u *User) ID() uint64              { return mdd.ID(u) }
 func (u *User) Login() string           { return mdd.Attr[string](u, "login") }
 func (u *User) Name() string            { return mdd.Attr[string](u, "name") }
 func (u *User) Avatar() mdd.File        { return mdd.Attr[mdd.File](u, "ava") }
-func (u *User) Type() *UserType         { return mdd.Attr[*UserType](u, "type") }
+func (u *User) Type() mdd.EnumItem         { return mdd.Attr[mdd.EnumItem](u, "type") }
 func (u *User) Orders() *mdd.Set[Order] { return mdd.AttrSet[Order](u, "orders") }
 
 func (u *User) SetLogin(v string) *User   { return mdd.SetAttr(u, "login", v) }
 func (u *User) SetName(v string) *User    { return mdd.SetAttr(u, "name", v) }
 func (u *User) SetAvatar(v any) *User     { return mdd.SetAttr(u, "ava", v) }
-func (u *User) SetType(v *UserType) *User { return mdd.SetAttr(u, "type", v) }
+func (u *User) SetType(v mdd.EnumItem) *User { return mdd.SetAttr(u, "type", v) }
 
 // OnCommit runs before a changed user is committed.
 func (u *User) OnCommit() {
@@ -218,24 +218,20 @@ func (u *User) OnCommit() {
 }
 ```
 
-**`models/user_type.go`** defines the enum type and its package variables.
+**`models/enums.go`** defines package variables for the enum values.
 
 ```go
 package models
 
-import "github.com/metadata-driven/mdd"
-
-type UserType struct{ mdd.EnumItem }
-
 var (
-	UserTypeAdmin    = mdd.Item[UserType](Meta, "user.type.admin")
-	UserTypeCustomer = mdd.Item[UserType](Meta, "user.type.customer")
+	UserTypeAdmin    = Meta.EnumItem("user.type.admin")
+	UserTypeCustomer = Meta.EnumItem("user.type.customer")
 )
 ```
 
-`mdd.Item` registers the enum type if needed and returns its shared value.
-Enum values support pointer comparison and expose metadata through methods
-such as `Title()` and `Icon()`.
+`Meta.EnumItem` returns the shared metadata node for a value. Enum values
+support comparison with `==` within the same configuration and expose metadata
+through methods such as `Title()` and `Icon()`.
 
 **`models/order.go`** — an order refers to a user:
 
@@ -327,7 +323,8 @@ and rollbacks.
 
 Embed `mdd.Object` in model types and use `mdd.Attr[T]` and `mdd.SetAttr` to implement accessors. `mdd.Ctx[Context]` gives a model its typed application context, and `mdd.ID` provides a nil-safe ID helper for a model pointer. Setters return the model, allowing calls to be chained.
 
-Enums embed `mdd.EnumItem` and expose their values as package variables.
+Enum attributes use `mdd.EnumItem` and `[]mdd.EnumItem`. The generator exposes
+each declared value as a package variable.
 The generator adds a method on `Context` for each predefined model item.
 The method looks up the record by ID in its set. Fields declared in the
 item's `data` are read directly from metadata. The other fields can be read

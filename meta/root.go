@@ -103,18 +103,11 @@ func (o *nodeRoot) Enums() []Enum {
 	})
 }
 
-func (o *nodeRoot) EnumByType(typ reflect.Type) Enum {
-	if enum := o.modelByGoType[typ]; enum != nil && enum.kind == KindEnum {
-		return enum
-	}
-	return nil
-}
-
 func (o *nodeRoot) Enum(name string) Enum {
 	return o.enumsByName[name]
 }
 
-func (o *nodeRoot) EnumItem(name string) Item {
+func (o *nodeRoot) EnumItem(name string) EnumItem {
 	separator := strings.LastIndexByte(name, '.')
 	if separator < 0 {
 		return nil
@@ -123,13 +116,7 @@ func (o *nodeRoot) EnumItem(name string) Item {
 	if enum == nil {
 		return nil
 	}
-	if enum.Path() != name[:separator] {
-		name = enum.Path() + name[separator:]
-	}
-	if item := o.nodesByPath[name]; item != nil && item.Kind() == KindItem {
-		return item.(Item)
-	}
-	return nil
+	return enum.Item(name[separator+1:])
 }
 
 func (o *nodeRoot) Models() []Model {
@@ -139,7 +126,7 @@ func (o *nodeRoot) Models() []Model {
 }
 
 func (o *nodeRoot) ModelByType(typ reflect.Type) Model {
-	if model := o.modelByGoType[typ]; model != nil && model.kind == KindModel {
+	if model := o.modelByGoType[typ]; model != nil {
 		return model
 	}
 	return nil
@@ -314,11 +301,11 @@ func (o *nodeRoot) warm() {
 		current.warmCache()
 		current.validate()
 		for _, child := range current.Children() {
-			visit(child.(*node))
+			visit(child.(nodeView).baseNode())
 		}
 	}
 	for _, child := range o.Children() {
-		visit(child.(*node))
+		visit(child.(nodeView).baseNode())
 	}
 	o.indexReferencePaths()
 }

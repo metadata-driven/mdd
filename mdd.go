@@ -46,33 +46,15 @@ func RegisterModel[T any](cfg meta.Config, name string) struct{} {
 	return schemaByConfig(cfg).registerObjectType(model, reflect.TypeFor[T]())
 }
 
-type registrationTarget interface {
-	meta.Node
-	ModelType() reflect.Type
-	Register(reflect.Type) struct{}
-}
-
-func (s *schema) registerObjectType(target registrationTarget, typ reflect.Type) struct{} {
+func (s *schema) registerObjectType(target meta.Model, typ reflect.Type) struct{} {
 	if s.prepared {
 		if target.ModelType() == typ {
 			return struct{}{}
 		}
 		panic(fmt.Errorf("mdd: register %q before opening the configuration", target.Path()))
 	}
-	must(s.factoryFor(target, typ))
+	must(s.factoryFor(typ))
 	return target.Register(typ)
-}
-
-// RegisterEnum associates a Go enum with metadata in cfg before opening it.
-func RegisterEnum[T any](cfg meta.Config, path string) struct{} {
-	if cfg == nil {
-		panic("mdd: metadata is nil")
-	}
-	enum := cfg.Enum(path)
-	if enum == nil || enum.Path() != path {
-		panic(fmt.Errorf("meta: unknown enum %q", path))
-	}
-	return schemaByConfig(cfg).registerObjectType(enum, reflect.TypeFor[T]())
 }
 
 // NewSet creates a set for the registered model type T in ctx.
@@ -108,35 +90,7 @@ func NewSQLQuery[T any, P interface {
 	return set
 }
 
-// Item returns the shared enum item at path and registers T if needed.
-func Item[T any](cfg meta.Config, path string) *T {
-	if cfg == nil {
-		panic("mdd: metadata is nil")
-	}
-	item := cfg.EnumItem(path)
-	if item == nil || item.Path() != path {
-		panic(fmt.Errorf("mdd: %q is not an enum item", path))
-	}
-	enum := item.Parent().(meta.Enum)
-	id := storedScalar[uint64](item.ItemID(), item.Path())
-	if id == 0 {
-		panic(fmt.Errorf("mdd: %s has an invalid zero ID", item.Path()))
-	}
-	s := schemaByConfig(cfg)
-	typ := reflect.TypeFor[T]()
-	if existing := enum.ModelType(); existing == nil {
-		s.registerObjectType(enum, typ)
-	} else if existing != typ {
-		panic(fmt.Errorf("mdd: %s is registered as %v, not %v", enum.Path(), existing, typ))
-	}
-	if s.prepared {
-		return any(s.enumItem(enum, id)).(*T)
-	}
-	factory := must(s.factoryFor(enum, typ))
-	return any(s.ensureEnumItem(enum, item, id, factory)).(*T)
-}
-
-// ID returns the numeric ID, or zero for a nil object or enum item.
+// ID returns the numeric ID, or zero for a nil object.
 func ID[P interface {
 	*S
 	objectValue

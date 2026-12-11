@@ -28,9 +28,9 @@ func lookupNode(t *testing.T, cfg Config, path string) *node {
 	t.Helper()
 	value := cfg.Lookup(path)
 	require(t, value != nil, "Lookup(%q) returned nil", path)
-	result, ok := value.(*node)
-	require(t, ok, "Lookup(%q) returned %T, want *node", path, value)
-	return result
+	result, ok := value.(nodeView)
+	require(t, ok, "Lookup(%q) returned %T, want an internal metadata node", path, value)
+	return result.baseNode()
 }
 
 func assertEqual[T comparable](t *testing.T, got, want T) {
@@ -124,7 +124,7 @@ func metadataCache(value Node) map[int]any {
 	if root, ok := value.(*nodeRoot); ok {
 		return root.cache
 	}
-	return value.(*node).cache
+	return value.(nodeView).baseNode().cache
 }
 
 func assertCached(t *testing.T, value Node, keys ...int) {

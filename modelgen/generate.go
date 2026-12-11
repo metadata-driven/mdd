@@ -94,8 +94,6 @@ func (g *generator) prune(cfg meta.Config) {
 
 func (d *declaration) obsolete(cfg meta.Config) bool {
 	switch d.kind {
-	case token.TYPE:
-		return embeds(d, "EnumItem")
 	case token.FUNC:
 		fn := d.node.(*ast.FuncDecl)
 		if d.key.receiver == "" || fn.Body == nil || len(fn.Body.List) != 1 {
@@ -110,7 +108,7 @@ func (d *declaration) obsolete(cfg meta.Config) bool {
 			return false
 		}
 		switch d.file.runtimeName(call.Fun) {
-		case "Attr", "AttrSet", "SetAttr", "ID", "Ctx", "NewSet", "EnumValue":
+		case "Attr", "AttrSet", "SetAttr", "ID", "Ctx", "NewSet":
 			return true
 		}
 		if d.key.receiver == "Context" && len(call.Args) == 1 {
@@ -123,12 +121,9 @@ func (d *declaration) obsolete(cfg meta.Config) bool {
 		}
 	case token.VAR:
 		switch d.call.name {
-		case "Item":
+		case "EnumItem":
 			item := cfg.EnumItem(d.call.path)
 			return item == nil || item.Path() != d.call.path
-		case "RegisterEnum":
-			enum := cfg.Enum(d.call.path)
-			return enum == nil || enum.Path() != d.call.path || len(enum.Items()) > 0
 		case "RegisterModel":
 			return cfg.Model(d.call.path) == nil
 		}
@@ -270,21 +265,4 @@ func bindingMember(name, target, fn, path string) member {
 	return member{key: symbol{name: name}, origin: path, call: call, code: func(f *sourceFile) string {
 		return fmt.Sprintf("var %s = %s[%s](Meta, %q)", name, f.qualify(runtimeImport, fn), target, path)
 	}}
-}
-
-func embeds(d *declaration, name string) bool {
-	spec, ok := d.node.(*ast.TypeSpec)
-	if !ok {
-		return false
-	}
-	typ, ok := spec.Type.(*ast.StructType)
-	if !ok {
-		return false
-	}
-	for _, field := range typ.Fields.List {
-		if len(field.Names) == 0 && d.file.runtimeName(field.Type) == name {
-			return true
-		}
-	}
-	return false
 }

@@ -131,7 +131,6 @@ func TestParseYAMLTypesAndReferences(t *testing.T) {
 	assertSameNode(t, admin, userType.Items()[0])
 	assertSameNode(t, admin.Parent(), userType)
 	assertEqual(t, admin.Icon(), "🤠")
-	assertEqual(t, admin.Source().Conn(), "mem:")
 	assertSameNode(t, lookupNode(t, cfg, "order.valid_for_user_type").Type().Target, userType)
 
 	assertEqual(t, lookupNode(t, cfg, "user.orders").Query(), "from(orders) where(user={{id}}) order(ts)")
@@ -350,7 +349,7 @@ models:
 	assertEqual(t, rawValue(body, "widget.name").String(), "textarea")
 	assertEqual(t, rawValue(body, "widget.options.1").String(), "expanded")
 	assertEqual(t, body.Type().Length, 100)
-	assertEqual(t, lookupNode(t, cfg, "note.welcome").ItemID(), any(0))
+	assertEqual(t, lookupNode(t, cfg, "note.welcome").ItemID(), uint64(0))
 }
 
 func TestParseYAMLNamedEnums(t *testing.T) {
@@ -394,10 +393,9 @@ enums:
 	assertSameNode(t, status.Parent(), cfg)
 	assertSameNode(t, cfg.Type("status"), status)
 	assertNames(t, status.Items(), "created", "done")
-	assertEqual(t, status.Items()[0].ItemID(), any(uint64(1)))
-	assertEqual(t, status.Items()[1].ItemID(), any(10))
+	assertEqual(t, status.Items()[0].ItemID(), uint64(1))
+	assertEqual(t, status.Items()[1].ItemID(), uint64(10))
 	assertSameNode(t, cfg.EnumItem("status.done"), status.Items()[1])
-	assertEqual(t, status.Items()[1].Source().Conn(), "mem:")
 	assertSameNode(t, cfg.Attr("order.status").Type().Target, status)
 	history := cfg.Attr("order.history").Type()
 	assertSameNode(t, history.Target, status)
@@ -423,7 +421,7 @@ enums:
 	metadataNodes(t, cfg)
 }
 
-func TestParseYAMLMemorySourceForEnumItems(t *testing.T) {
+func TestParseYAMLMemorySourceForEnums(t *testing.T) {
 	for _, tc := range []struct {
 		name, sources, sourceName, defaultSource string
 		sourceCount                              int
@@ -442,11 +440,11 @@ models:
         items:
           - name: set
 sources: `+tc.sources)
-			status := cfg.Type("user.status").(Enum)
 			assertNode(t, cfg.Lookup("user.status.set"), KindItem, "set", "user.status.set")
 			require(t, cfg.Lookup("set<user.status>") == nil, "enum created a set metadata node")
-			assertEqual(t, status.Items()[0].Source().Name(), tc.sourceName)
-			assertEqual(t, status.Items()[0].Source().Conn(), "mem:")
+			source := cfg.Attr("user.status.name").Source()
+			assertSameNode(t, source, cfg.Lookup("sources."+tc.sourceName))
+			assertEqual(t, source.Conn(), "mem:")
 			assertEqual(t, len(cfg.Sources()), tc.sourceCount)
 			if tc.defaultSource == "" {
 				assertEqual[Source](t, cfg.DefaultSource(), nil)

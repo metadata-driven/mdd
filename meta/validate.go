@@ -48,12 +48,8 @@ func validationSingleValue(attr Attribute, value any, location string) {
 	switch target.Kind() {
 	case KindEnum:
 		name, ok := value.(string)
-		if ok {
-			for _, item := range target.(Enum).Items() {
-				if name == item.Name() || name == item.Path() {
-					return
-				}
-			}
+		if ok && target.(Enum).Item(strings.TrimPrefix(name, target.Path()+".")) != nil {
+			return
 		}
 		panic(fmt.Errorf("%s: %v is not an item of enum %q", location, value, target.Path()))
 	case KindModel:

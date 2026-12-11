@@ -276,27 +276,31 @@ func (f *sourceFile) disabledMethods(methods map[symbol]bool) {
 
 func (f *sourceFile) runtimeBinding(expr ast.Expr) (runtimeCall, string) {
 	call, ok := ast.Unparen(expr).(*ast.CallExpr)
-	if !ok || len(call.Args) != 2 {
-		return runtimeCall{}, ""
-	}
-	fn, ok := call.Fun.(*ast.IndexExpr)
 	if !ok {
 		return runtimeCall{}, ""
 	}
-	target, ok := fn.Index.(*ast.Ident)
-	if !ok {
-		return runtimeCall{}, ""
+	switch fn := ast.Unparen(call.Fun).(type) {
+	case *ast.SelectorExpr:
+		receiver, ok := fn.X.(*ast.Ident)
+		if ok && receiver.Name == "Meta" && fn.Sel.Name == "EnumItem" && len(call.Args) == 1 {
+			return pathBinding("EnumItem", call.Args[0]), ""
+		}
+	case *ast.IndexExpr:
+		target, ok := fn.Index.(*ast.Ident)
+		if ok && f.runtimeName(fn.X) == "RegisterModel" && len(call.Args) == 2 {
+			return pathBinding("RegisterModel", call.Args[1]), target.Name
+		}
 	}
-	name := f.runtimeName(fn.X)
-	if name != "RegisterModel" && name != "RegisterEnum" && name != "Item" {
-		return runtimeCall{}, ""
-	}
-	literal, ok := call.Args[1].(*ast.BasicLit)
+	return runtimeCall{}, ""
+}
+
+func pathBinding(name string, expr ast.Expr) runtimeCall {
+	literal, ok := expr.(*ast.BasicLit)
 	if !ok || literal.Kind != token.STRING {
-		return runtimeCall{}, ""
+		return runtimeCall{}
 	}
 	value, _ := strconv.Unquote(literal.Value)
-	return runtimeCall{name: name, path: value}, target.Name
+	return runtimeCall{name: name, path: value}
 }
 
 func (f *sourceFile) runtimeName(expr ast.Expr) string {

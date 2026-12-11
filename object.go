@@ -59,7 +59,6 @@ type object struct {
 	self     objectValue
 	ctx      *Context
 	tab      *metaTable
-	item     meta.Item
 	id       uint64
 	data     driver.DataObject
 	changes  driver.DataObject
@@ -178,14 +177,11 @@ func (o *object) IsPredefined() bool {
 	return predefined
 }
 
-// UID returns the model or enum path and numeric ID, separated by a hyphen.
+// UID returns the model path and numeric ID, separated by a hyphen.
 // It assigns an ID to a new object in the same way as ID.
 func (o *object) UID() string {
 	if o == nil {
 		return ""
-	}
-	if o.item != nil && o.id != 0 {
-		return fmt.Sprintf("%s-%d", o.item.Parent().Path(), o.id)
 	}
 	if o.tab == nil || o.tab.Model == nil {
 		return ""
@@ -530,6 +526,23 @@ func (o *object) Set(attr string, v any) {
 
 func (o *object) castValue(attr *metaAttribute, value any) any {
 	info := attr.Type()
+	if attr.Enum() != nil {
+		if !info.Collection {
+			return driver.Cast(attr.enumValueID(value), driver.TypeID, false)
+		}
+		if value == nil {
+			return nil
+		}
+		list := reflect.ValueOf(value)
+		if list.Kind() != reflect.Slice && list.Kind() != reflect.Array {
+			panic(NewHTTPError(http.StatusUnprocessableEntity, fmt.Sprintf("mdd: %s requires a list of enum items", attr.Path())))
+		}
+		ids := make([]any, list.Len())
+		for i := range ids {
+			ids[i] = attr.enumValueID(list.Index(i).Interface())
+		}
+		return driver.Cast(ids, driver.TypeID, true)
+	}
 	if !info.Collection {
 		result := driver.Cast(value, attr.column.Type, false)
 		if attr.column.Type == driver.TypeString && info.Length > 0 {

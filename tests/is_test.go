@@ -54,7 +54,7 @@ func TestObjectIs(t *testing.T) {
 	}
 }
 
-func TestEnumIs(t *testing.T) {
+func TestEnumEquality(t *testing.T) {
 	app := NewApp()
 	t.Cleanup(func() { _ = app.Close() })
 
@@ -62,14 +62,9 @@ func TestEnumIs(t *testing.T) {
 		user := ctx.Users().Add().SetLogin("alice").SetType(UserTypeAdmin)
 		kind := user.Type()
 
-		assertEqual(t, kind.Is(UserTypeAdmin), true)
-		assertEqual(t, kind.Is(UserTypeGuest, UserTypeAdmin), true)
-		assertEqual(t, kind.Is(UserTypeGuest), false)
-		assertEqual(t, kind.Is(UserTypeAdmin.ID()), true)
-		assertEqual(t, kind.Is(comparisonID(UserTypeAdmin.ID())), true)
-		assertEqual(t, kind.Is(OrderStatusDraft), false)
-		assertEqual(t, kind.Is(nil, 0, -1, "admin"), false)
-		assertEqual(t, mdd.Is(kind, UserTypeGuest, UserTypeAdmin), true)
+		assertEqual(t, kind == UserTypeAdmin, true)
+		assertEqual(t, kind == UserTypeGuest, false)
+		assertEqual(t, kind == OrderStatusDraft, false)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -78,19 +73,14 @@ func TestEnumIs(t *testing.T) {
 
 func TestIsNil(t *testing.T) {
 	var user *User
-	var kind *UserType
 	var object mdd.Object
-	var item mdd.EnumItem
 
 	app := NewApp()
 	t.Cleanup(func() { _ = app.Close() })
 	err := app.Execute(nil, func(ctx *Context) {
 		assertEqual(t, mdd.Is(user, ctx.UserSuperAdmin()), false)
-		assertEqual(t, mdd.Is(kind, UserTypeAdmin), false)
 		assertEqual(t, mdd.Is(object, 1), false)
-		assertEqual(t, mdd.Is(item, UserTypeAdmin), false)
 		assertEqual(t, mdd.Is(ctx.UserSuperAdmin(), user), false)
-		assertEqual(t, mdd.Is(UserTypeAdmin, kind), false)
 	})
 	if err != nil {
 		t.Fatal(err)

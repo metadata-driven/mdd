@@ -22,11 +22,11 @@ func TestAttributeQueries(t *testing.T) {
 
 		var placed []uint64
 		for i := range 4 {
-			placed = append(placed, ctx.Orders().Add().SetUser(alice).SetTs(base.Add(time.Duration(i)*time.Hour)).SetStatus(2).ID())
+			placed = append(placed, ctx.Orders().Add().SetUser(alice).SetTs(base.Add(time.Duration(i)*time.Hour)).SetStatus(OrderStatusPlaced).ID())
 		}
-		draftID := ctx.Orders().Add().SetUser(alice).SetTs(base.Add(4 * time.Hour)).SetStatus(1).ID()
-		otherID := ctx.Orders().Add().SetUser(bob).SetTs(base).SetStatus(2).ID()
-		otherDraftID := ctx.Orders().Add().SetUser(bob).SetTs(base.Add(time.Hour)).SetStatus(1).ID()
+		draftID := ctx.Orders().Add().SetUser(alice).SetTs(base.Add(4 * time.Hour)).SetStatus(OrderStatusDraft).ID()
+		otherID := ctx.Orders().Add().SetUser(bob).SetTs(base).SetStatus(OrderStatusPlaced).ID()
+		otherDraftID := ctx.Orders().Add().SetUser(bob).SetTs(base.Add(time.Hour)).SetStatus(OrderStatusDraft).ID()
 
 		wantOrders := append(slices.Clone(placed), draftID)
 		assertIDs(t, alice.Orders().IDs(), wantOrders)
@@ -52,10 +52,10 @@ func TestSetQuery(t *testing.T) {
 		alice := ctx.Users().Add().SetLogin("alice").SetName("placed")
 		bob := ctx.Users().Add().SetLogin("bob")
 
-		orderID1 := ctx.Orders().Add().SetUser(alice).SetAmount(10).SetStatus(2).ID()
-		orderID2 := ctx.Orders().Add().SetUser(alice).SetAmount(20).SetStatus(2).ID()
-		orderID3 := ctx.Orders().Add().SetUser(bob).SetAmount(30).SetStatus(2).ID()
-		draftID := ctx.Orders().Add().SetUser(alice).SetAmount(40).SetStatus(1).ID()
+		orderID1 := ctx.Orders().Add().SetUser(alice).SetAmount(10).SetStatus(OrderStatusPlaced).ID()
+		orderID2 := ctx.Orders().Add().SetUser(alice).SetAmount(20).SetStatus(OrderStatusPlaced).ID()
+		orderID3 := ctx.Orders().Add().SetUser(bob).SetAmount(30).SetStatus(OrderStatusPlaced).ID()
+		draftID := ctx.Orders().Add().SetUser(alice).SetAmount(40).SetStatus(OrderStatusDraft).ID()
 
 		filtered := ctx.Orders().Filter("user", alice).Query("where(status=placed) order(amount desc) limit(1)")
 		assertIDs(t, filtered.IDs(), []uint64{orderID2})
@@ -112,9 +112,9 @@ func TestCollectionQueries(t *testing.T) {
 	err := app.Execute(nil, func(ctx *Context) {
 		manager := ctx.Users().Add().SetLogin("manager")
 		alice := ctx.Users().Add().SetLogin("alice").SetTags([]string{"read", "write", "quoted\"value"}).
-			SetPermissions([]*UserPermission{UserPermissionManageUsers, UserPermissionManageOrders}).SetFriends([]*User{manager})
+			SetPermissions([]mdd.EnumItem{UserPermissionManageUsers, UserPermissionManageOrders}).SetFriends([]*User{manager})
 		bob := ctx.Users().Add().SetLogin("bob").SetTags([]string{"bread", "read-only"}).
-			SetPermissions([]*UserPermission{UserPermissionManageOrders})
+			SetPermissions([]mdd.EnumItem{UserPermissionManageOrders})
 		ctx.Orders().Add().SetUser(alice)
 		ctx.Orders().Add().SetUser(bob)
 
