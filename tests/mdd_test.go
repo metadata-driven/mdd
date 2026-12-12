@@ -59,10 +59,10 @@ func (app *App) initTestData() {
 		alice := ctx.Users().Add().SetLogin("alice")
 		bob := ctx.Users().Add().SetLogin("bob").SetManager(alice)
 
-		ctx.Orders().Add().SetUser(alice).SetAmount(101.01).SetStatus(OrderStatusDraft)
-		ctx.Orders().Add().SetUser(alice).SetAmount(102.02).SetStatus(OrderStatusPlaced)
-		ctx.Orders().Add().SetUser(alice).SetAmount(103.03).SetStatus(OrderStatusPlaced)
-		ctx.Orders().Add().SetUser(alice).SetAmount(104.04).SetStatus(OrderStatusCancelled)
+		ctx.Orders().Add().SetUser(alice).SetAmount(101.01).SetStatus(Enums.Order.Status.Draft)
+		ctx.Orders().Add().SetUser(alice).SetAmount(102.02).SetStatus(Enums.Order.Status.Placed)
+		ctx.Orders().Add().SetUser(alice).SetAmount(103.03).SetStatus(Enums.Order.Status.Placed)
+		ctx.Orders().Add().SetUser(alice).SetAmount(104.04).SetStatus(Enums.Order.Status.Cancelled)
 
 		ctx.Orders().Add().SetUser(bob).SetAmount(200.00)
 		ctx.Orders().Add().SetUser(bob).SetAmount(201.00)
@@ -98,16 +98,16 @@ func TestNamedEnumValues(t *testing.T) {
 	var id uint64
 	if err := app.Execute(nil, func(ctx *Context) {
 		admin := ctx.UserByID(1)
-		assertEqual(t, admin.Type(), UserTypeAdmin)
-		id = ctx.Orders().Add().SetCurrency(OrderCurrencyEUR).SetValidFor(admin.Type()).SetStatus(OrderStatusDraft).ID()
+		assertEqual(t, admin.Type(), Enums.User.Type.Admin)
+		id = ctx.Orders().Add().SetCurrency(Enums.Currency.EUR).SetValidFor(admin.Type()).SetStatus(Enums.Order.Status.Draft).ID()
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.Execute(nil, func(ctx *Context) {
 		order := ctx.Orders().Get(id)
-		assertEqual(t, order.Currency(), OrderCurrencyEUR)
-		assertEqual(t, order.ValidFor(), UserTypeAdmin)
-		assertEqual(t, order.Status(), OrderStatusDraft)
+		assertEqual(t, order.Currency(), Enums.Currency.EUR)
+		assertEqual(t, order.ValidFor(), Enums.User.Type.Admin)
+		assertEqual(t, order.Status(), Enums.Order.Status.Draft)
 		assertIDs(t, ctx.Orders().Query(`where(currency=eur) where(valid_for=admin)`).IDs(), []uint64{id})
 	}); err != nil {
 		t.Fatal(err)

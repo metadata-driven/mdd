@@ -64,9 +64,9 @@ func (u *User) Orders() *mdd.Set[Order]          { return mdd.AttrSet[Order](u, 
 func (u *User) RecentOrders() *mdd.Set[Order]    { return mdd.AttrSet[Order](u, "recent_orders") }
 func (u *User) PreferredOrders() *mdd.Set[Order] { return mdd.AttrSet[Order](u, "preferred_orders") }
 
-func (u *User) IsAdmin() bool { return u.Type() == UserTypeAdmin }
-func (u *User) IsUser() bool  { return u.Type() == UserTypeUser }
-func (u *User) IsGuest() bool { return u.Type() == UserTypeGuest }
+func (u *User) IsAdmin() bool { return u.Type() == Enums.User.Type.Admin }
+func (u *User) IsUser() bool  { return u.Type() == Enums.User.Type.User }
+func (u *User) IsGuest() bool { return u.Type() == Enums.User.Type.Guest }
 
 func (u *User) OnCommit() {
 	if u == nil {

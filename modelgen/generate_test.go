@@ -37,10 +37,15 @@ models:
 		name string
 		want []string
 	}{
-		{"enums.go", []string{
-			`Meta.EnumItem("status.active")`,
-			`Meta.EnumItem("user.role.admin")`,
-			`Meta.EnumItem("user.permission.read")`,
+		{"meta.go", []string{
+			`meta.MustParseYAML(mddMetaYAML).Bind(&Models, &Enums, &Domains, &Sources)`,
+			`var Enums struct`,
+			`Status struct`,
+			`Active meta.EnumItem`,
+			`Role struct`,
+			`Admin meta.EnumItem`,
+			`Permission struct`,
+			`Read meta.EnumItem`,
 		}},
 		{"user.go", []string{
 			`mdd.Attr[mdd.EnumItem](u, "status")`,

@@ -22,11 +22,11 @@ func TestAttributeQueries(t *testing.T) {
 
 		var placed []uint64
 		for i := range 4 {
-			placed = append(placed, ctx.Orders().Add().SetUser(alice).SetTs(base.Add(time.Duration(i)*time.Hour)).SetStatus(OrderStatusPlaced).ID())
+			placed = append(placed, ctx.Orders().Add().SetUser(alice).SetTs(base.Add(time.Duration(i)*time.Hour)).SetStatus(Enums.Order.Status.Placed).ID())
 		}
-		draftID := ctx.Orders().Add().SetUser(alice).SetTs(base.Add(4 * time.Hour)).SetStatus(OrderStatusDraft).ID()
-		otherID := ctx.Orders().Add().SetUser(bob).SetTs(base).SetStatus(OrderStatusPlaced).ID()
-		otherDraftID := ctx.Orders().Add().SetUser(bob).SetTs(base.Add(time.Hour)).SetStatus(OrderStatusDraft).ID()
+		draftID := ctx.Orders().Add().SetUser(alice).SetTs(base.Add(4 * time.Hour)).SetStatus(Enums.Order.Status.Draft).ID()
+		otherID := ctx.Orders().Add().SetUser(bob).SetTs(base).SetStatus(Enums.Order.Status.Placed).ID()
+		otherDraftID := ctx.Orders().Add().SetUser(bob).SetTs(base.Add(time.Hour)).SetStatus(Enums.Order.Status.Draft).ID()
 
 		wantOrders := append(slices.Clone(placed), draftID)
 		assertIDs(t, alice.Orders().IDs(), wantOrders)
@@ -52,10 +52,10 @@ func TestSetQuery(t *testing.T) {
 		alice := ctx.Users().Add().SetLogin("alice").SetName("placed")
 		bob := ctx.Users().Add().SetLogin("bob")
 
-		orderID1 := ctx.Orders().Add().SetUser(alice).SetAmount(10).SetStatus(OrderStatusPlaced).ID()
-		orderID2 := ctx.Orders().Add().SetUser(alice).SetAmount(20).SetStatus(OrderStatusPlaced).ID()
-		orderID3 := ctx.Orders().Add().SetUser(bob).SetAmount(30).SetStatus(OrderStatusPlaced).ID()
-		draftID := ctx.Orders().Add().SetUser(alice).SetAmount(40).SetStatus(OrderStatusDraft).ID()
+		orderID1 := ctx.Orders().Add().SetUser(alice).SetAmount(10).SetStatus(Enums.Order.Status.Placed).ID()
+		orderID2 := ctx.Orders().Add().SetUser(alice).SetAmount(20).SetStatus(Enums.Order.Status.Placed).ID()
+		orderID3 := ctx.Orders().Add().SetUser(bob).SetAmount(30).SetStatus(Enums.Order.Status.Placed).ID()
+		draftID := ctx.Orders().Add().SetUser(alice).SetAmount(40).SetStatus(Enums.Order.Status.Draft).ID()
 
 		filtered := ctx.Orders().Filter("user", alice).Query("where(status=placed) order(amount desc) limit(1)")
 		assertIDs(t, filtered.IDs(), []uint64{orderID2})
@@ -112,9 +112,9 @@ func TestCollectionQueries(t *testing.T) {
 	err := app.Execute(nil, func(ctx *Context) {
 		manager := ctx.Users().Add().SetLogin("manager")
 		alice := ctx.Users().Add().SetLogin("alice").SetTags([]string{"read", "write", "quoted\"value"}).
-			SetPermissions([]mdd.EnumItem{UserPermissionManageUsers, UserPermissionManageOrders}).SetFriends([]*User{manager})
+			SetPermissions([]mdd.EnumItem{Enums.User.Permissions.ManageUsers, Enums.User.Permissions.ManageOrders}).SetFriends([]*User{manager})
 		bob := ctx.Users().Add().SetLogin("bob").SetTags([]string{"bread", "read-only"}).
-			SetPermissions([]mdd.EnumItem{UserPermissionManageOrders})
+			SetPermissions([]mdd.EnumItem{Enums.User.Permissions.ManageOrders})
 		ctx.Orders().Add().SetUser(alice)
 		ctx.Orders().Add().SetUser(bob)
 
@@ -122,7 +122,7 @@ func TestCollectionQueries(t *testing.T) {
 		assertIDs(t, ctx.Users().Query(`where(tags &= "quoted\"value")`).IDs(), []uint64{alice.ID()})
 		assertIDs(t, ctx.Users().Query("where(tags &= rea)").IDs(), nil)
 		assertIDs(t, ctx.Users().Query("where(permissions &= manage_users, manage_orders)").IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID()})
-		assertIDs(t, ctx.Users().Where("permissions", "&=", UserPermissionManageUsers, UserPermissionManageOrders).IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID()})
+		assertIDs(t, ctx.Users().Where("permissions", "&=", Enums.User.Permissions.ManageUsers, Enums.User.Permissions.ManageOrders).IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID()})
 		assertIDs(t, ctx.Users().Where("friends", "&=", manager).IDs(), []uint64{alice.ID()})
 		assertIDs(t, ctx.Orders().Query("where(user.tags &= read, write)").IDs(), alice.Orders().IDs())
 		assertIDs(t, ctx.Users().Query("where(permissions |= manage_orders, manage_users)").IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID(), bob.ID()})

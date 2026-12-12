@@ -154,6 +154,11 @@ model's `set` property and is used as a query root. It is not a metadata object
 or path. A language binding may derive `User` from `user`; no separate Go model
 name is required in the metadata.
 
+The Go parser checks that names within each binding scope produce distinct
+Go fields. For example, `capUSD` and `cap_usd` both produce `CapUSD` and
+cannot be attributes of the same model. An attribute and its enum can share
+a name because they belong to separate scopes.
+
 Metadata lookup treats the set name as an alias for its model:
 
 ```text

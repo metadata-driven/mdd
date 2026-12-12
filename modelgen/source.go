@@ -584,7 +584,7 @@ func cleanEditedSource(filename string, data []byte) ([]byte, error) {
 		for _, spec := range group.Specs {
 			spec := spec.(*ast.ImportSpec)
 			name, _ := strconv.Unquote(spec.Path.Value)
-			if name != "time" && name != runtimeImport {
+			if name != "time" && name != runtimeImport && name != metaImport {
 				continue
 			}
 			alias := importName(name, spec)
@@ -621,6 +621,9 @@ func (f *sourceFile) write(data []byte) error {
 	}
 	if (err == nil) != (f.original != nil) || !bytes.Equal(current, f.original) {
 		return fmt.Errorf("%s changed during generation", f.path)
+	}
+	if filepath.Base(f.path) == "enums.go" && strings.TrimSpace(string(data)) == "package "+f.ast.Name.Name {
+		return os.Remove(f.path)
 	}
 	temp, err := os.CreateTemp(filepath.Dir(f.path), ".modelgen-*")
 	if err != nil {

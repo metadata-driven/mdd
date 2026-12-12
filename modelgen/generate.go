@@ -113,8 +113,7 @@ func (d *declaration) obsolete(cfg meta.Config) bool {
 	case token.VAR:
 		switch d.call.name {
 		case "EnumItem":
-			item := cfg.EnumItem(d.call.path)
-			return item == nil || item.Path() != d.call.path
+			return true
 		case "RegisterModel":
 			return cfg.Model(d.call.path) == nil
 		}
@@ -122,7 +121,7 @@ func (d *declaration) obsolete(cfg meta.Config) bool {
 	return false
 }
 
-func (g *generator) group(file *sourceFile, kind token.Token, block bool, matches func(*declaration) bool, members ...member) error {
+func (g *generator) group(file *sourceFile, kind token.Token, matches func(*declaration) bool, members ...member) error {
 	anchor := g.pkg.groupEnd(file, matches)
 	var pending []member
 	for _, m := range members {
@@ -202,15 +201,12 @@ func (g *generator) group(file *sourceFile, kind token.Token, block bool, matche
 	var lines []string
 	for _, m := range pending {
 		code := m.code(file)
-		if inBlock || block && anchor == nil {
+		if inBlock {
 			code = "\t" + strings.TrimPrefix(code, kind.String()+" ")
 		}
 		lines = append(lines, code+" "+marker)
 	}
 	code := strings.Join(lines, "\n")
-	if block && anchor == nil {
-		code = kind.String() + " (\n" + code + "\n)"
-	}
 	// Anchor insertions reuse the line break already present after pos.
 	file.edits = append(file.edits, edit{pos, pos, spacing + code})
 	return nil

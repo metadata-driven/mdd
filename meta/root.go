@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/goldic/js"
+	"github.com/metadata-driven/mdd/internal/binding"
 )
 
 // nodeRoot owns the configuration-wide indexes and the metadata tree.
@@ -320,5 +321,38 @@ func (o *nodeRoot) validateStructure() {
 		if o.raw.Has(key) {
 			panic(fmt.Errorf("root.%s is unsupported; use the models/sources format", key))
 		}
+	}
+	validateBindingNames(o.Domains(), "")
+	validateBindingNames(o.Sources(), "")
+	validateBindingNames(o.Models(), "")
+
+	// Root enums and models with local enums share the top level of Enums.
+	enumFields := appendNodes(nil, o.localEnums())
+	for _, model := range o.Models() {
+		validateBindingNames(model.Attrs(), "Model")
+		validateBindingNames(model.Items(), "Model")
+		local := model.(*node).localEnums()
+		if len(local) > 0 {
+			enumFields = append(enumFields, model)
+			validateBindingNames(local, "")
+		}
+	}
+	validateBindingNames(enumFields, "")
+	for _, enum := range o.Enums() {
+		validateBindingNames(enum.Items(), "Enum")
+	}
+}
+
+func validateBindingNames[T Node](nodes []T, embedded string) {
+	if len(nodes) < 2 {
+		return
+	}
+	seen := make(map[string]string, len(nodes))
+	for _, node := range nodes {
+		field := binding.FieldName(node.Name(), embedded)
+		if previous, ok := seen[field]; ok {
+			panic(fmt.Errorf("%q and %q both map to Go field %q", previous, node.Path(), field))
+		}
+		seen[field] = node.Path()
 	}
 }

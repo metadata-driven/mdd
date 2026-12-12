@@ -59,12 +59,12 @@ func TestEnumEquality(t *testing.T) {
 	t.Cleanup(func() { _ = app.Close() })
 
 	err := app.Execute(nil, func(ctx *Context) {
-		user := ctx.Users().Add().SetLogin("alice").SetType(UserTypeAdmin)
+		user := ctx.Users().Add().SetLogin("alice").SetType(Enums.User.Type.Admin)
 		kind := user.Type()
 
-		assertEqual(t, kind == UserTypeAdmin, true)
-		assertEqual(t, kind == UserTypeGuest, false)
-		assertEqual(t, kind == OrderStatusDraft, false)
+		assertEqual(t, kind == Enums.User.Type.Admin, true)
+		assertEqual(t, kind == Enums.User.Type.Guest, false)
+		assertEqual(t, kind == Enums.Order.Status.Draft, false)
 	})
 	if err != nil {
 		t.Fatal(err)

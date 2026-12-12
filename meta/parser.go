@@ -15,7 +15,8 @@ const CurrentVersion = "1.0"
 
 var currentMajorVersion, _ = parseVersion(CurrentVersion)
 
-// ParseYAML checks the document version and warms all metadata accessors.
+// ParseYAML validates the document, including Go field names in each binding
+// scope, and warms all metadata accessors.
 func ParseYAML(data []byte) (config Config, err error) {
 	defer try.Catch(&err)
 	var value any

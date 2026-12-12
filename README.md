@@ -48,11 +48,10 @@ shop/
 ├── main.go                 # Application entry point
 └── models/
     ├── meta.yaml           # Models, relationships, presentation, and storage
-    ├── meta.go             # Embedded metadata
+    ├── meta.go             # Embedded metadata and bindings
     ├── app.go              # Application
     ├── context.go          # Transaction context and model sets
     ├── user.go             # User model and its business logic
-    ├── user_type.go        # User type enumeration
     └── order.go            # Order model
 ```
 
@@ -151,9 +150,47 @@ import (
 )
 
 //go:embed meta.yaml
-var metaYAML []byte
+var mddMetaYAML []byte // mdd:generated
 
-var Meta = meta.MustParseYAML(metaYAML)
+var Meta = meta.MustParseYAML(mddMetaYAML).Bind(&Models, &Enums, &Domains, &Sources) // mdd:generated
+
+var Models struct {
+	User struct {
+		meta.Model
+		Created meta.Attribute
+		Login   meta.Attribute
+		Name    meta.Attribute
+		Type    meta.Attribute
+		Ava     meta.Attribute
+		Orders  meta.Attribute
+		ID      meta.Attribute
+	}
+	Order struct {
+		meta.Model
+		Created meta.Attribute
+		User    meta.Attribute
+		Amount  meta.Attribute
+		ID      meta.Attribute
+	}
+} // mdd:generated
+
+var Enums struct {
+	User struct {
+		Type struct {
+			meta.Enum
+			Admin    meta.EnumItem
+			Customer meta.EnumItem
+		}
+	}
+} // mdd:generated
+
+var Domains struct{} // mdd:generated
+
+var Sources struct {
+	Maindb meta.Source
+	Filedb meta.Source
+	Mem    meta.Source
+} // mdd:generated
 ```
 
 ### Define the application and context
@@ -218,20 +255,9 @@ func (u *User) OnCommit() {
 }
 ```
 
-**`models/enums.go`** defines package variables for the enum values.
-
-```go
-package models
-
-var (
-	UserTypeAdmin    = Meta.EnumItem("user.type.admin")
-	UserTypeCustomer = Meta.EnumItem("user.type.customer")
-)
-```
-
-`Meta.EnumItem` returns the shared metadata node for a value. Enum values
-support comparison with `==` within the same configuration and expose metadata
-through methods such as `Title()` and `Icon()`.
+`Enums.User.Type.Admin` and `Enums.User.Type.Customer` are the shared metadata
+nodes for the two values. Enum values support comparison with `==` within
+the same configuration and expose metadata through `Title()` and `Icon()`.
 
 **`models/order.go`** — an order refers to a user:
 
@@ -281,7 +307,7 @@ func main() {
 		alice := ctx.Users().FindBy("login", "alice")
 		if alice == nil {
 			alice = ctx.Users().Add().
-				SetLogin("alice").SetName("Alice").SetType(models.UserTypeAdmin)
+				SetLogin("alice").SetName("Alice").SetType(models.Enums.User.Type.Admin)
 			ctx.Orders().Add().SetUser(alice).SetAmount(42.50)
 		}
 
@@ -324,7 +350,8 @@ and rollbacks.
 Embed `mdd.Object` in model types and use `mdd.Attr[T]` and `mdd.SetAttr` to implement accessors. `mdd.Ctx[Context]` gives a model its typed application context, and `mdd.ID` provides a nil-safe ID helper for a model pointer. Setters return the model, allowing calls to be chained.
 
 Enum attributes use `mdd.EnumItem` and `[]mdd.EnumItem`. The generator exposes
-each declared value as a package variable.
+root enums under `Enums` and model-scoped enums under their model name,
+for example `Enums.User.Type.Admin`. Use `Models.User.Type` for the attribute.
 The generator adds a method on `Context` for each predefined model item.
 The method looks up the record by ID in its set. Fields declared in the
 item's `data` are read directly from metadata. The other fields can be read
@@ -340,14 +367,14 @@ removes ordinary records without cascading to references.
 
 For tools that select a model at runtime, `ctx.NewSet("users")` returns an `*mdd.ObjectSet`. It exposes each record as an `mdd.Object`. When `*User` is registered for the model and implements `mdd.Object`, the interface contains the original `*User`.
 
-See [`tests/meta.yaml`](tests/meta.yaml), [`tests/user.go`](tests/user.go), [`tests/order.go`](tests/order.go) and [`tests/enums.go`](tests/enums.go) for a larger application model, including collections, predefined objects and computed sets.
+See [`tests/meta.yaml`](tests/meta.yaml), [`tests/user.go`](tests/user.go), [`tests/order.go`](tests/order.go) and [`tests/meta.go`](tests/meta.go) for a larger application model, including collections, predefined objects and computed sets.
 
 ## Queries and relationships
 
 Inside the `app.Execute` callback in **`main.go`**, sets provide creation, filtering, ordering and iteration:
 
 ```go
-for user := range ctx.Users().Filter("type", models.UserTypeAdmin).SetOrder("login").All() {
+for user := range ctx.Users().Filter("type", models.Enums.User.Type.Admin).SetOrder("login").All() {
 	fmt.Println(user.Login())
 }
 
@@ -383,7 +410,7 @@ are only valid on collection fields. The [`tests` model](tests/meta.yaml) has a
 ```go
 users := ctx.Users().Query("where(permissions &= manage_users, manage_orders)")
 users = ctx.Users().Query("where(permissions |= manage_users, manage_orders)")
-users = ctx.Users().WhereContainsAny("permissions", models.UserPermissionManageUsers, models.UserPermissionManageOrders)
+users = ctx.Users().WhereContainsAny("permissions", models.Enums.User.Permissions.ManageUsers, models.Enums.User.Permissions.ManageOrders)
 ```
 
 The Go API also provides `WhereContainsAll`. See the

@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"unicode"
+
+	"github.com/metadata-driven/mdd/internal/binding"
 )
 
 var (
@@ -26,8 +27,9 @@ var (
 // struct has no embedded Enum. Bind panics if T is not a struct or if any
 // field cannot be bound.
 //
-// A named field such as LastSeen binds to last_seen by default. An mdd struct
-// tag overrides its local name or gives a dotted path from the root.
+// Bind matches fields using the same Go names as modelgen. For example,
+// LastSeen matches last_seen and CapUSD matches capUSD. An mdd struct tag
+// selects a local name or a dotted path from the root.
 // A top-level Main field of type Domain binds to domains.main, while a Main
 // field of type Source binds to sources.main.
 func Bind[T any](cfg Config) T {
@@ -69,7 +71,7 @@ func bindConfig(cfg Config, dst ...any) error {
 
 func bindFields(value reflect.Value, cfg Config, path, prefix string) error {
 	var attribute Attribute
-	var hasEnum bool
+	var embedded string
 	// Resolve embedded nodes before children so enum item lookup is independent of field order.
 	for i := 0; i < value.NumField(); i++ {
 		field := value.Type().Field(i)
@@ -85,32 +87,116 @@ func bindFields(value reflect.Value, cfg Config, path, prefix string) error {
 		}
 		value.Field(i).Set(reflect.ValueOf(node))
 		switch field.Type {
+		case bindModelType, bindEnumType:
+			embedded = field.Type.Name()
 		case bindAttributeType:
 			attribute = node.(Attribute)
-		case bindEnumType:
-			hasEnum = true
 		}
 	}
-	if hasEnum {
+	if embedded == "Enum" {
 		attribute = nil
 	}
 
+	names := bindingNames(cfg, path, embedded, attribute)
 	for i := 0; i < value.NumField(); i++ {
 		field := value.Type().Field(i)
 		if field.Anonymous && field.Type.Kind() == reflect.Interface {
 			continue
 		}
-		if err := bindField(value.Field(i), field, cfg, path, prefix+field.Name, attribute); err != nil {
+		if err := bindField(value.Field(i), field, cfg, path, prefix+field.Name, attribute, names); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func bindField(value reflect.Value, field reflect.StructField, cfg Config, parentPath, fieldPath string, attribute Attribute) error {
+type bindingKey struct {
+	name string
+	typ  reflect.Type
+}
+
+// Index one struct at a time. A model attribute and an enum can share a path,
+// and a source and a domain can have the same local name.
+func bindingNames(cfg Config, path, embedded string, attribute Attribute) map[bindingKey]string {
+	names := make(map[bindingKey]string)
+	add := func(node Node, typ reflect.Type) {
+		key := bindingKey{binding.FieldName(node.Name(), embedded), typ}
+		if prev, ok := names[key]; ok && prev != node.Name() {
+			names[key] = ""
+			return
+		}
+		names[key] = node.Name()
+	}
+	var parent Node = cfg
+	if path != "" {
+		parent = cfg.Lookup(path)
+	}
+	if attribute != nil {
+		parent = attribute.Enum()
+	}
+	switch path {
+	case "sources":
+		for _, source := range cfg.Sources() {
+			add(source, bindSourceType)
+		}
+	case "domains":
+		for _, domain := range cfg.Domains() {
+			add(domain, bindDomainType)
+		}
+	}
+	if parent == nil {
+		return names
+	}
+	for _, node := range parent.Children() {
+		switch node.Kind() {
+		case KindModel:
+			add(node, bindModelType)
+		case KindEnum:
+			add(node, bindEnumType)
+		case KindDomain:
+			add(node, bindDomainType)
+		case KindSource:
+			add(node, bindSourceType)
+		case KindAttr, KindSet:
+			add(node, bindAttributeType)
+		case KindItem:
+			add(node, bindItemType)
+			if parent.Kind() == KindEnum {
+				add(node, bindEnumItemType)
+			}
+		default:
+			continue
+		}
+		if node.Kind() != KindDomain && node.Kind() != KindSource {
+			add(node, nil)
+		}
+	}
+	return names
+}
+
+func bindingType(typ reflect.Type) reflect.Type {
+	if typ.Kind() != reflect.Struct {
+		return typ
+	}
+	for i := 0; i < typ.NumField(); i++ {
+		field := typ.Field(i)
+		if field.Anonymous && field.Type.Kind() == reflect.Interface {
+			return field.Type
+		}
+	}
+	return nil
+}
+
+func bindField(value reflect.Value, field reflect.StructField, cfg Config, parentPath, fieldPath string, attribute Attribute, names map[bindingKey]string) error {
 	path, tagged := field.Tag.Lookup("mdd")
 	if !tagged {
-		path = bindingName(field.Name)
+		var ok bool
+		path, ok = names[bindingKey{field.Name, bindingType(field.Type)}]
+		if !ok {
+			path = binding.Name(field.Name)
+		} else if path == "" {
+			return fmt.Errorf("meta: bind %s: ambiguous field name, specify an mdd tag", fieldPath)
+		}
 	} else if path == "" {
 		return fmt.Errorf("meta: bind %s: empty mdd tag", fieldPath)
 	}
@@ -179,20 +265,4 @@ func bindingNode(cfg Config, typ reflect.Type, path string) (Node, error) {
 		return nil, fmt.Errorf("%s %q not found", strings.ToLower(typ.Name()), path)
 	}
 	return node, nil
-}
-
-func bindingName(name string) string {
-	letters := []rune(name)
-	var result strings.Builder
-	for i, letter := range letters {
-		if i > 0 && unicode.IsUpper(letter) {
-			previous := letters[i-1]
-			endOfInitialism := unicode.IsUpper(previous) && i+1 < len(letters) && unicode.IsLower(letters[i+1])
-			if endOfInitialism || unicode.IsLower(previous) || unicode.IsDigit(previous) {
-				result.WriteByte('_')
-			}
-		}
-		result.WriteRune(unicode.ToLower(letter))
-	}
-	return result.String()
 }

@@ -53,34 +53,50 @@ go run ./cmd/modelgen ./path/to/models
 
 The generator reuses the existing Go package name, or derives it from the
 directory name. It creates missing model structs, registrations, typed set
-methods on `Context`, and attribute accessors. It generates a named method on
-`Context` for each predefined model item and a package variable for each enum
-value. It uses `enums.go` for enum types and values when there is no existing
-group to extend.
-The generator also fills in the package setup. It creates missing `Meta`,
-`Context`, and `App` declarations, along with `NewApp() (*App, error)` and
-`(*Context).App() *App`. `NewApp` opens the application using `Meta`, which
-embeds and parses the YAML when generated.
+methods on `Context`, and attribute accessors. It also generates a method on
+`Context` for each predefined model item.
+
+The generator embeds the YAML in `meta.go` and binds four package variables
+during initialization.
+
+```go
+var Meta = meta.MustParseYAML(mddMetaYAML).Bind(&Models, &Enums, &Domains, &Sources)
+```
+
+- `Models.User.Login` is an attribute. Each model embeds `meta.Model` and
+  exposes all its attributes, including `ID`.
+- `Enums.Currency.USD` is a root enum value. `Enums.Order.Status.Placed` is
+  a model-scoped value. Both have type `meta.EnumItem`.
+- `Domains.Shop` and `Sources.Main` reference the corresponding domain and
+  storage source. Sources include the memory source used for enums.
+
+`Bind` returns the configuration and panics if a binding fails. If you own
+the `Meta` declaration, include the same `Bind` call in its initializer.
+Both `Bind` and the generator derive Go field names from the metadata. For
+example, `capUSD` maps to `CapUSD`. `meta.ParseYAML` rejects two attributes
+such as `capUSD` and `cap_usd` in the same model because both map to `CapUSD`.
+Rename one of the attributes in the YAML to resolve the conflict.
+
+The generator also creates missing `Context` and `App` declarations,
+`NewApp() (*App, error)` and `(*Context).App() *App`. `NewApp` opens the
+application using `Meta`.
 
 The generator reads declarations across the package, so a method can live in
 a separate file from its model. New predefined model item methods extend the
 group that starts with the model's set accessor on `Context`. Existing
-getter, setter, and enum groups are extended in place. Accessors for
+getter and setter groups are extended in place. Accessors for
 `set<T>` attributes join the model's getter group. Commented-out methods stay
 disabled.
 New model types get commented examples of `OnNew`, `OnDelete`, `OnCommit`, and
 `OnAfterCommit`. Uncomment a hook and edit it like any hand-written method.
 
 A trailing `// mdd:generated` lets subsequent runs update that declaration.
-When an attribute, set, enum value, or predefined item is removed from the
-metadata, the generator removes the corresponding marked methods or variables.
-It also removes marked registrations for deleted models and enums, and marked
-enum types without a corresponding declaration in the metadata. Remove the
-marker to take ownership of a declaration. When upgrading, use methods such
-as `ctx.CurrencyBTC()` in place of the old predefined model variables. The
-generator removes marked `mdd.Item` declarations for model records. Update
-hand-written model declarations and callers to use the context methods. The
-generator formats files it edits.
+Regeneration refreshes the fields of each marked binding struct and removes
+obsolete marked accessors, predefined item methods and model registrations.
+It also removes generated enum variables and deletes `enums.go` if only the
+package clause remains. Update callers to use `Enums` when regenerating an
+existing package. Remove the marker to take ownership of a declaration.
+The generator formats files it edits.
 
 The generated API uses the `id` supplied automatically for every model.
 A queryable attribute targets a model's canonical set.
@@ -195,9 +211,9 @@ are only valid on collection fields. Use `=` for scalar fields:
 
 ```go
 users := ctx.Users().Query("where(permissions &= manage_users, manage_orders)")
-users = ctx.Users().WhereContainsAll("permissions", UserPermissionManageUsers, UserPermissionManageOrders)
+users = ctx.Users().WhereContainsAll("permissions", Enums.User.Permissions.ManageUsers, Enums.User.Permissions.ManageOrders)
 users = ctx.Users().Query("where(permissions |= manage_users, manage_orders)")
-users = ctx.Users().WhereContainsAny("permissions", UserPermissionManageUsers, UserPermissionManageOrders)
+users = ctx.Users().WhereContainsAny("permissions", Enums.User.Permissions.ManageUsers, Enums.User.Permissions.ManageOrders)
 ```
 
 Both operators check JSON array elements, not substrings. Empty collections do
@@ -342,7 +358,7 @@ func (ctx *Context) App() *App { return mdd.App[App](ctx) }
 //go:embed meta.yaml
 var metaYAML []byte
 
-var Meta = meta.MustParseYAML(metaYAML)
+var Meta = meta.MustParseYAML(metaYAML).Bind(&Models, &Enums, &Domains, &Sources)
 
 func NewApp() (*App, error) {
     return mdd.NewApp[App](Meta)
@@ -685,13 +701,11 @@ func (o *Order) SetPaid(value bool) *Order { return mdd.SetAttr(o, "paid", value
 order.SetPaid(true).SetAmount(42.50)
 ```
 
-An enum value is a metadata node. The generator declares a package variable
-for each value and uses `mdd.EnumItem`, an alias of `meta.EnumItem`, in the
-attribute accessors:
+An enum value is a metadata node. The generator binds each value under
+`Enums` and uses `mdd.EnumItem`, an alias of `meta.EnumItem`, in attribute
+accessors.
 
 ```go
-var UserTypeAdmin = Meta.EnumItem("user.type.admin")
-
 func (u *User) Type() mdd.EnumItem {
     return mdd.Attr[mdd.EnumItem](u, "type")
 }
@@ -702,7 +716,7 @@ func (u *User) SetType(v mdd.EnumItem) *User {
 ```
 
 Use `[]mdd.EnumItem` for collections. An enum attribute returns the same node
-as `Meta.EnumItem` for the value, so `user.Type() == UserTypeAdmin` compares
+as `Meta.EnumItem` for the value, so `user.Type() == Enums.User.Type.Admin` compares
 them directly within the same configuration. A missing scalar value returns
 nil. The setter checks that each value belongs to the target enum and stores
 its numeric ID. Enum IDs in persistent configurations should be explicit and
@@ -890,7 +904,7 @@ MySQL and SQLite support SQL predicates on a regular set.
 
 ```go
 orders := ctx.Orders().
-    Filter("status", OrderStatusPlaced).
+    Filter("status", Enums.Order.Status.Placed).
     WhereSQL("j0.amount >= ? OR j0.amount < ?", minimum, refundThreshold).
     SetOrder("ts-").
     SetLimit(50)
