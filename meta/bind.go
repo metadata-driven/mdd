@@ -9,6 +9,8 @@ import (
 
 var (
 	bindConfigType    = reflect.TypeFor[Config]()
+	bindDomainType    = reflect.TypeFor[Domain]()
+	bindSourceType    = reflect.TypeFor[Source]()
 	bindModelType     = reflect.TypeFor[Model]()
 	bindEnumType      = reflect.TypeFor[Enum]()
 	bindEnumItemType  = reflect.TypeFor[EnumItem]()
@@ -16,39 +18,53 @@ var (
 	bindItemType      = reflect.TypeFor[Item]()
 )
 
-// Bind fills fields of type Config, Model, Enum, EnumItem, Attribute, or Item
-// with nodes from cfg. Named fields extend the enclosing path, and embedded metadata
-// interfaces use the enclosing path directly. Nested structs group fields
+// Bind fills fields of type Config, Domain, Source, Model, Enum, EnumItem,
+// Attribute, or Item with nodes from cfg. Named fields extend the enclosing path,
+// and embedded metadata interfaces use it directly. Nested structs group fields
 // under a path. They can embed any of the metadata interfaces for that path.
 // EnumItem and Item fields under an embedded Attribute use its enum when the
-// struct has no embedded Enum. Bind returns the zero value on error.
+// struct has no embedded Enum. Bind panics if T is not a struct or if any
+// field cannot be bound.
 //
 // A named field such as LastSeen binds to last_seen by default. An mdd struct
 // tag overrides its local name or gives a dotted path from the root.
-func Bind[T any](cfg Config) (T, error) {
+// A top-level Main field of type Domain binds to domains.main, while a Main
+// field of type Source binds to sources.main.
+func Bind[T any](cfg Config) T {
 	var result T
-	typ := reflect.TypeFor[T]()
-	if typ.Kind() != reflect.Struct {
-		return result, fmt.Errorf("meta: bind %v: expected a struct", typ)
-	}
-	config := reflect.ValueOf(cfg)
-	if !config.IsValid() || (config.Kind() == reflect.Pointer && config.IsNil()) {
-		return result, fmt.Errorf("meta: bind: nil configuration")
-	}
-	if err := bindFields(reflect.ValueOf(&result).Elem(), cfg, "", ""); err != nil {
-		var zero T
-		return zero, err
-	}
-	return result, nil
-}
-
-// MustBind is like Bind but panics if the declaration does not match cfg.
-func MustBind[T any](cfg Config) T {
-	bound, err := Bind[T](cfg)
-	if err != nil {
+	if err := bindConfig(cfg, &result); err != nil {
 		panic(err)
 	}
-	return bound
+	return result
+}
+
+func (o *nodeRoot) Bind(dst ...any) Config {
+	if err := bindConfig(o, dst...); err != nil {
+		panic(err)
+	}
+	return o
+}
+
+func bindConfig(cfg Config, dst ...any) error {
+	config := reflect.ValueOf(cfg)
+	if !config.IsValid() || (config.Kind() == reflect.Pointer && config.IsNil()) {
+		return fmt.Errorf("meta: bind: nil configuration")
+	}
+	results := make([]reflect.Value, len(dst))
+	for i, target := range dst {
+		ptr := reflect.ValueOf(target)
+		if ptr.Kind() != reflect.Pointer || ptr.IsNil() || ptr.Elem().Kind() != reflect.Struct {
+			return fmt.Errorf("meta: bind argument %d: expected a non-nil pointer to a struct, got %T", i+1, target)
+		}
+		results[i] = reflect.New(ptr.Elem().Type()).Elem()
+		if err := bindFields(results[i], cfg, "", ""); err != nil {
+			return err
+		}
+	}
+	for i, target := range dst {
+		reflect.ValueOf(target).Elem().Set(results[i])
+	}
+	return nil
 }
 
 func bindFields(value reflect.Value, cfg Config, path, prefix string) error {
@@ -129,6 +145,20 @@ func bindingNode(cfg Config, typ reflect.Type, path string) (Node, error) {
 	case bindConfigType:
 		if path == "" || path == cfg.Path() {
 			return cfg, nil
+		}
+	case bindDomainType:
+		if !strings.Contains(path, ".") {
+			path = "domains." + path
+		}
+		if domain := cfg.Lookup(path); domain != nil && domain.Kind() == KindDomain {
+			node = domain
+		}
+	case bindSourceType:
+		if !strings.Contains(path, ".") {
+			path = "sources." + path
+		}
+		if source, ok := cfg.Lookup(path).(Source); ok && source.Kind() == KindSource {
+			node = source
 		}
 	case bindModelType:
 		node = cfg.Model(path)

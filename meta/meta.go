@@ -51,6 +51,12 @@ type Config interface {
 	// Attr returns the attribute at the given path, or nil if it is absent.
 	// Paths may follow references using field names or target model names.
 	Attr(name string) Attribute
+
+	// Bind fills each destination using the field rules of [Bind] and returns
+	// this configuration. It panics if a destination is not a non-nil pointer
+	// to a struct or a field cannot be bound. All destinations are resolved
+	// before any of them are updated.
+	Bind(dst ...any) Config
 }
 
 // Node describes an entry in the metadata graph.
