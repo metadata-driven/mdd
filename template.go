@@ -39,7 +39,7 @@ var TemplateEngine = struct {
 				ID() uint64
 			}:
 				value = v.ID()
-			case []Object, []EnumItem:
+			case []Object:
 				value = driver.Cast(v, driver.TypeID, true)
 			}
 			data, _ := json.Marshal(value)

@@ -60,6 +60,7 @@ type Config interface {
 }
 
 // Node describes an entry in the metadata graph.
+// The parser's nodes marshal to JSON strings containing their canonical paths.
 type Node interface {
 	// Kind returns the node's role as one of the Kind constants.
 	Kind() int

@@ -1,6 +1,7 @@
 package meta
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -60,6 +61,7 @@ var (
 
 type nodeView interface {
 	Node
+	json.Marshaler
 	baseNode() *node
 	warmCache()
 }
@@ -157,6 +159,10 @@ func (o *node) Required() bool      { return o.required }
 func (o *node) Model() string       { return o.model }
 
 func (o *node) IndexType() IndexType { return o.indexType }
+
+func (o *node) MarshalJSON() ([]byte, error) {
+	return json.Marshal(o.Path())
+}
 
 func (o *node) Description() string {
 	return o.description
