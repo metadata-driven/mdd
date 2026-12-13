@@ -36,9 +36,9 @@ func TestParseYAMLCanonical(t *testing.T) {
 	assertNames(t, user.Attrs(), "created", "active", "login", "display_name", "birthday", "score", "avatar",
 		"online", "last_seen", "latitude", "longitude", "manager", "best_friends", "tags", "type",
 		"previous_type", "permissions", "orders", "recent_orders", "sessions", "id")
-	assertNames(t, user.Items(), "super_admin")
-	assertNode(t, user.Items()[0], KindItem, "super_admin", "user.super_admin")
-	assertEqual(t, user.Items()[0].Data().Get("login").String(), "root")
+	assertNames(t, user.Predefined(), "super_admin")
+	assertNode(t, user.Predefined()[0], KindPredefinedItem, "super_admin", "user.super_admin")
+	assertEqual(t, user.Predefined()[0].Data().Get("login").String(), "root")
 	assertEqual(t, rawValue(user, "set").String(), "users")
 	assertSameNode(t, cfg.Lookup("users"), user)
 
@@ -128,7 +128,7 @@ func TestParseYAMLTypesAndReferences(t *testing.T) {
 	assertNode(t, userType, KindEnum, "type", "user.type")
 	assertNames(t, userType.Items(), "admin", "user", "guest")
 	admin := cfg.Lookup("user.type.admin")
-	assertNode(t, admin, KindItem, "admin", "user.type.admin")
+	assertNode(t, admin, KindEnumItem, "admin", "user.type.admin")
 	assertSameNode(t, admin, userType.Items()[0])
 	assertSameNode(t, admin.Parent(), userType)
 	assertEqual(t, admin.Icon(), "🤠")
@@ -350,7 +350,7 @@ models:
 	assertEqual(t, rawValue(body, "widget.name").String(), "textarea")
 	assertEqual(t, rawValue(body, "widget.options.1").String(), "expanded")
 	assertEqual(t, body.Type().Length, 100)
-	assertEqual(t, cfg.Lookup("note.welcome").(Item).ID(), uint64(0))
+	assertEqual(t, cfg.Lookup("note.welcome").(PredefinedItem).ID(), uint64(0))
 }
 
 func TestParseYAMLNamedEnums(t *testing.T) {
@@ -441,7 +441,7 @@ models:
         items:
           - name: set
 sources: `+tc.sources)
-			assertNode(t, cfg.Lookup("user.status.set"), KindItem, "set", "user.status.set")
+			assertNode(t, cfg.Lookup("user.status.set"), KindEnumItem, "set", "user.status.set")
 			require(t, cfg.Lookup("set<user.status>") == nil, "enum created a set metadata node")
 			source := cfg.Attr("user.status.name").Source()
 			assertSameNode(t, source, cfg.Lookup("sources."+tc.sourceName))

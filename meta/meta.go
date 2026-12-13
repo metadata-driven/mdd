@@ -61,6 +61,7 @@ type Config interface {
 
 // Node describes an entry in the metadata graph.
 // The parser's nodes marshal to JSON strings containing their canonical paths.
+// Use Kind to identify the node's role. A node can implement several interfaces.
 type Node interface {
 	// Kind returns the node's role as one of the Kind constants.
 	Kind() int
@@ -116,12 +117,14 @@ const (
 	KindSet
 	// KindEnum identifies an enumeration.
 	KindEnum
-	// KindItem identifies a predefined model item or an enum value.
-	KindItem
+	// KindEnumItem identifies a value declared by an enum.
+	KindEnumItem
 	// KindIndex identifies a model index.
 	KindIndex
 	// KindGroup identifies a group of model attributes.
 	KindGroup
+	// KindPredefinedItem identifies a predefined model record.
+	KindPredefinedItem
 )
 
 // Domain classifies models and attributes by subject area.
@@ -146,8 +149,8 @@ type Model interface {
 	// Domains returns the model's domains in declaration order.
 	Domains() []Domain
 
-	// ModelType returns the registered Go struct type, or nil if none is registered.
-	ModelType() reflect.Type
+	// GoType returns the registered Go struct type, or nil if none is registered.
+	GoType() reflect.Type
 	// Register binds a Go struct type during sequential configuration setup.
 	Register(reflect.Type) struct{}
 
@@ -170,8 +173,8 @@ type Model interface {
 	Groups() []Group
 	// Indexes returns declared indexes and indexes generated from attribute shorthands.
 	Indexes() []Index
-	// Items returns the predefined items in declaration order.
-	Items() []Item
+	// Predefined returns the model's predefined records in declaration order.
+	Predefined() []PredefinedItem
 
 	// PreviousName returns the model's former local name, or an empty string if unspecified.
 	PreviousName() string
@@ -185,7 +188,8 @@ type Enum interface {
 
 	// Items returns the enum values in declaration order.
 	Items() []EnumItem
-	// Item returns the value with the given local name, or nil if it is absent.
+	// Item looks up a local name or canonical item path within this enum.
+	// It returns nil for missing items and items of other enums.
 	Item(name string) EnumItem
 	// ItemByID returns the value with the given ID, or nil if it is absent.
 	ItemByID(id uint64) EnumItem
@@ -208,8 +212,6 @@ type Attribute interface {
 	// Domains returns the attribute's effective domains in declaration order.
 	Domains() []Domain
 
-	// Model returns the enclosing model's name, or an empty string if there is none.
-	Model() string
 	// Type returns the resolved value type and its cardinality.
 	Type() TypeInfo
 	// Enum returns the enumeration used by the attribute's values, or nil.
@@ -246,12 +248,10 @@ type Group interface {
 	Attrs() []Attribute
 }
 
-// Item describes a predefined model item.
-type Item interface {
+// PredefinedItem describes a record declared in a model's items list.
+type PredefinedItem interface {
 	Node
 
-	// Model returns the enclosing model's name, or an empty string if there is none.
-	Model() string
 	// ID returns the explicit or positional identifier.
 	ID() uint64
 	// Data returns the item's declared data.

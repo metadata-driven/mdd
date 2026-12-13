@@ -109,12 +109,17 @@ func (o *nodeRoot) Enum(name string) Enum {
 }
 
 func (o *nodeRoot) EnumItem(name string) EnumItem {
+	if item, ok := o.nodesByPath[name].(*node); ok && item.kind == KindEnumItem {
+		return item
+	}
+	// Only a short enum alias can resolve an item missing from the path index.
 	separator := strings.LastIndexByte(name, '.')
 	if separator < 0 {
 		return nil
 	}
-	enum := o.Enum(name[:separator])
-	if enum == nil {
+	alias := name[:separator]
+	enum := o.Enum(alias)
+	if enum == nil || enum.Path() == alias {
 		return nil
 	}
 	return enum.Item(name[separator+1:])
@@ -302,11 +307,11 @@ func (o *nodeRoot) warm() {
 		current.warmCache()
 		current.validate()
 		for _, child := range current.Children() {
-			visit(child.(nodeView).baseNode())
+			visit(child.(*node))
 		}
 	}
 	for _, child := range o.Children() {
-		visit(child.(nodeView).baseNode())
+		visit(child.(*node))
 	}
 	o.indexReferencePaths()
 }
@@ -330,7 +335,7 @@ func (o *nodeRoot) validateStructure() {
 	enumFields := appendNodes(nil, o.localEnums())
 	for _, model := range o.Models() {
 		validateBindingNames(model.Attrs(), "Model")
-		validateBindingNames(model.Items(), "Model")
+		validateBindingNames(model.Predefined(), "Model")
 		local := model.(*node).localEnums()
 		if len(local) > 0 {
 			enumFields = append(enumFields, model)

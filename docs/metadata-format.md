@@ -803,8 +803,13 @@ For a predefined model item, the effective ID supplies the unsigned 64-bit
 record identifier. It must be unique in the model's canonical set. Reserve
 these IDs in persistent storage. Bootstrap uses an existing record with the
 same ID as the predefined item. Normalized item metadata exposes the effective
-ID even when the raw YAML omitted the `id` key. In Go, both `meta.Item` and
-`meta.EnumItem` expose it through `ID() uint64`.
+ID even when the raw YAML omitted the `id` key.
+
+In Go, `Model.Predefined()` returns `[]meta.PredefinedItem` in declaration
+order. Each record has kind `KindPredefinedItem` and exposes its fields
+through `Data()`. `Enum.Items()` returns `[]meta.EnumItem` in declaration order.
+Each enum value has kind `KindEnumItem`. Both expose `ID() uint64`. Use
+`Kind()` to distinguish the two when working with a generic metadata node.
 
 ## Enumerations
 
@@ -869,9 +874,11 @@ YAML references to model-scoped enums use the full path.
 
 `EnumItem("user.type.admin")` returns the enum value as a `meta.EnumItem`.
 The enum portion may also use a short name, as in `EnumItem("type.admin")`.
-On the enum itself, `Item("admin")` looks up a local name and `ItemByID(id)`
-looks up a numeric ID. Both return the same nodes as `Items()`, or nil if
-the value is absent. `Items()` returns values in declaration order.
+On the `user.type` enum, `Item("admin")` and `Item("user.type.admin")` return
+the same value. `Item` returns nil for a path belonging to another enum.
+`ItemByID(id)` looks up a numeric ID. Both methods return the same nodes as
+`Items()`, or nil if the value is absent. `Items()` returns values in
+declaration order.
 
 `Attribute.Enum()` returns the enumeration used by a scalar or collection
 attribute. It returns `nil` for other attribute types.

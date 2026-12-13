@@ -37,7 +37,7 @@ func TestNodeCachesSlices(t *testing.T) {
 		assertSameSlice(t, model.Domains(), model.Domains())
 		assertSameSlice(t, model.Attrs(), model.Attrs())
 		assertSameSlice(t, model.Groups(), model.Groups())
-		assertSameSlice(t, model.Items(), model.Items())
+		assertSameSlice(t, model.Predefined(), model.Predefined())
 		assertSameSlice(t, model.Indexes(), model.Indexes())
 		for _, index := range model.Indexes() {
 			assertSameSlice(t, index.Attrs(), index.Attrs())

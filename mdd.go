@@ -48,7 +48,7 @@ func RegisterModel[T any](cfg meta.Config, name string) struct{} {
 
 func (s *schema) registerObjectType(target meta.Model, typ reflect.Type) struct{} {
 	if s.prepared {
-		if target.ModelType() == typ {
+		if target.GoType() == typ {
 			return struct{}{}
 		}
 		panic(fmt.Errorf("mdd: register %q before opening the configuration", target.Path()))

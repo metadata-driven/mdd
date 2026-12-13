@@ -85,7 +85,7 @@ func (g *generator) application(contextFile *sourceFile) error {
 	return g.group(contextFile, token.FUNC, nil, accessor)
 }
 
-func modelItemMethods(name, setMethod string, items []meta.Item) []member {
+func modelItemMethods(name, setMethod string, items []meta.PredefinedItem) []member {
 	methods := make([]member, 0, len(items))
 	for _, item := range items {
 		method := name + binding.GoName(item.Name())
@@ -129,7 +129,7 @@ func (g *generator) model(model meta.Model) error {
 		ctx := f.localName("ctx")
 		return fmt.Sprintf("func (%s *Context) %s() *%s[%s] { return %s[%s](%s) }", ctx, method, f.qualify(runtimeImport, "Set"), name, f.qualify(runtimeImport, "NewSet"), name, ctx)
 	})
-	items := modelItemMethods(name, method, model.Items())
+	items := modelItemMethods(name, method, model.Predefined())
 	var matches func(*declaration) bool
 	if ds := g.pkg.symbols[setMember.key]; len(ds) == 1 && ds[0].kind == token.FUNC {
 		anchor := ds[0]

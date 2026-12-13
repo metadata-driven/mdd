@@ -257,7 +257,7 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 			return convertValue(value, target, attr.Path())
 		}
 		element = target.Elem()
-		if info.Target.Kind() == meta.KindType && info.PrimitiveTypeName() == meta.TypeBinary && isBinaryType(element) {
+		if info.IsPrimitive() && info.PrimitiveTypeName() == meta.TypeBinary && isBinaryType(element) {
 			list := reflect.ValueOf(value)
 			if list.Kind() != reflect.Slice && list.Kind() != reflect.Array {
 				panic(fmt.Errorf("mdd: %s is not a list", attr.Path()))

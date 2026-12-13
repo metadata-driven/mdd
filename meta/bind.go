@@ -9,23 +9,23 @@ import (
 )
 
 var (
-	bindConfigType    = reflect.TypeFor[Config]()
-	bindDomainType    = reflect.TypeFor[Domain]()
-	bindSourceType    = reflect.TypeFor[Source]()
-	bindModelType     = reflect.TypeFor[Model]()
-	bindEnumType      = reflect.TypeFor[Enum]()
-	bindEnumItemType  = reflect.TypeFor[EnumItem]()
-	bindAttributeType = reflect.TypeFor[Attribute]()
-	bindItemType      = reflect.TypeFor[Item]()
+	bindConfigType         = reflect.TypeFor[Config]()
+	bindDomainType         = reflect.TypeFor[Domain]()
+	bindSourceType         = reflect.TypeFor[Source]()
+	bindModelType          = reflect.TypeFor[Model]()
+	bindEnumType           = reflect.TypeFor[Enum]()
+	bindEnumItemType       = reflect.TypeFor[EnumItem]()
+	bindAttributeType      = reflect.TypeFor[Attribute]()
+	bindPredefinedItemType = reflect.TypeFor[PredefinedItem]()
 )
 
 // Bind fills fields of type Config, Domain, Source, Model, Enum, EnumItem,
-// Attribute, or Item with nodes from cfg. Named fields extend the enclosing path,
-// and embedded metadata interfaces use it directly. Nested structs group fields
-// under a path. They can embed any of the metadata interfaces for that path.
-// EnumItem and Item fields under an embedded Attribute use its enum when the
-// struct has no embedded Enum. Bind panics if T is not a struct or if any
-// field cannot be bound.
+// Attribute, or PredefinedItem with nodes from cfg. Named fields extend the
+// enclosing path, and embedded metadata interfaces use it directly. Nested
+// structs group fields under a path and can embed its metadata interfaces.
+// EnumItem fields under an embedded Attribute use its enum when the struct
+// has no embedded Enum. Bind panics if T is not a struct or if any field
+// cannot be bound.
 //
 // Bind matches fields using the same Go names as modelgen. For example,
 // LastSeen matches last_seen and CapUSD matches capUSD. An mdd struct tag
@@ -159,11 +159,10 @@ func bindingNames(cfg Config, path, embedded string, attribute Attribute) map[bi
 			add(node, bindSourceType)
 		case KindAttr, KindSet:
 			add(node, bindAttributeType)
-		case KindItem:
-			add(node, bindItemType)
-			if parent.Kind() == KindEnum {
-				add(node, bindEnumItemType)
-			}
+		case KindPredefinedItem:
+			add(node, bindPredefinedItemType)
+		case KindEnumItem:
+			add(node, bindEnumItemType)
 		default:
 			continue
 		}
@@ -201,7 +200,7 @@ func bindField(value reflect.Value, field reflect.StructField, cfg Config, paren
 		return fmt.Errorf("meta: bind %s: empty mdd tag", fieldPath)
 	}
 	qualified := strings.Contains(path, ".")
-	if attribute != nil && (field.Type == bindEnumItemType || field.Type == bindItemType) {
+	if attribute != nil && field.Type == bindEnumItemType {
 		enum := attribute.Enum()
 		if enum == nil {
 			return fmt.Errorf("meta: bind %s: attribute %q has no enum", fieldPath, attribute.Path())
@@ -254,8 +253,8 @@ func bindingNode(cfg Config, typ reflect.Type, path string) (Node, error) {
 		node = cfg.EnumItem(path)
 	case bindAttributeType:
 		node = cfg.Attr(path)
-	case bindItemType:
-		if item, ok := cfg.Lookup(path).(Item); ok && item.Kind() == KindItem {
+	case bindPredefinedItemType:
+		if item, ok := cfg.Lookup(path).(PredefinedItem); ok && item.Kind() == KindPredefinedItem {
 			node = item
 		}
 	default:

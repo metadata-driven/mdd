@@ -43,13 +43,18 @@ var predefinedTypeSpecs = []js.Object{
 
 func (t TypeInfo) String() string { return t.Expr }
 
+// IsPrimitive reports whether the scalar or collection element type is a built-in primitive.
+func (t TypeInfo) IsPrimitive() bool {
+	return t.Target != nil && t.Target.Kind() == KindType
+}
+
 func (t TypeInfo) IsReference() bool {
 	return t.Target != nil && (t.Target.Kind() == KindModel || t.Target.Kind() == KindEnum)
 }
 
 // IsFile reports whether the logical type is file.
 func (t TypeInfo) IsFile() bool {
-	return t.Target != nil && t.Target.Kind() == KindType && t.PrimitiveTypeName() == TypeFile
+	return t.IsPrimitive() && t.PrimitiveTypeName() == TypeFile
 }
 
 // PrimitiveTypeName returns the primitive type name, or an empty string if absent.

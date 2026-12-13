@@ -11,6 +11,7 @@ import (
 
 	"github.com/goldic/xtpl"
 	"github.com/metadata-driven/mdd/driver"
+	"github.com/metadata-driven/mdd/meta"
 )
 
 // Template is a compiled expression that can be evaluated against a value.
@@ -54,7 +55,10 @@ func queryValue(value any, parents []reflect.Value) any {
 	}:
 		return v.ID()
 	case EnumItem:
-		return v.Path()
+		if v.Kind() == meta.KindEnumItem {
+			return v.Path()
+		}
+		return value
 	case *ObjectSet:
 		ids := v.IDs()
 		if ids == nil {

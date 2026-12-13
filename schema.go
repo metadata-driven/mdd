@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/metadata-driven/mdd/driver"
@@ -54,7 +53,7 @@ func (s *schema) prepare() error {
 		return fmt.Errorf("convert metadata: %w", err)
 	}
 	for _, model := range s.config.Models() {
-		factory, err := s.factoryFor(model.ModelType())
+		factory, err := s.factoryFor(model.GoType())
 		if err != nil {
 			return fmt.Errorf("schema: model %s: %w", model.Path(), err)
 		}
@@ -264,13 +263,15 @@ func addQueryJoins(query *driver.Query, joins ...driver.QueryJoin) {
 
 func castQueryValues(attr *metaAttribute, values []any) []any {
 	typ := driver.TypeID
+	var enum meta.Enum
 	if attr != nil {
 		typ = attr.column.Type
+		enum = attr.Enum()
 	}
 	result := make([]any, len(values))
 	for i, value := range values {
-		if attr != nil && attr.Enum() != nil {
-			value = enumQueryValue(attr, value)
+		if enum != nil {
+			value = enumQueryValue(attr, enum, value)
 		}
 		value = driver.Cast(value, typ, false)
 		switch typ {
@@ -282,13 +283,12 @@ func castQueryValues(attr *metaAttribute, values []any) []any {
 	return result
 }
 
-func enumQueryValue(attr *metaAttribute, value any) any {
+func enumQueryValue(attr *metaAttribute, enum meta.Enum, value any) any {
 	switch v := value.(type) {
 	case EnumItem:
 		return attr.enumValueID(v)
 	case string:
-		enum := attr.Enum()
-		if item := enum.Item(strings.TrimPrefix(v, enum.Path()+".")); item != nil {
+		if item := enum.Item(v); item != nil {
 			return item.ID()
 		}
 	}
@@ -322,10 +322,11 @@ func collectionElementType(info meta.TypeInfo) driver.DataType {
 func castCollectionQueryValues(attr *metaAttribute, values []any) []any {
 	info := attr.Type()
 	typ := collectionElementType(info)
+	enum := attr.Enum()
 	items := make([]any, len(values))
 	for i, value := range values {
-		if attr.Enum() != nil {
-			value = enumQueryValue(attr, value)
+		if enum != nil {
+			value = enumQueryValue(attr, enum, value)
 		}
 		items[i] = value
 	}
@@ -393,7 +394,7 @@ func (a *metaAttribute) enumValueID(value any) any {
 		return nil
 	}
 	enum := a.Enum()
-	if item, ok := value.(EnumItem); ok && item.Parent() == enum {
+	if item, ok := value.(EnumItem); ok && item.Kind() == meta.KindEnumItem && item.Parent() == enum {
 		id := item.ID()
 		if enum.ItemByID(id) == item {
 			return id
@@ -446,7 +447,7 @@ func (s *schema) convert() (err error) {
 	}
 	// Collect normalized item IDs before resolving references to predefined items.
 	for _, model := range cfg.Models() {
-		if err := indexModelItemIDs(s.itemIDs, model.Items()); err != nil {
+		if err := indexModelItemIDs(s.itemIDs, model.Predefined()); err != nil {
 			return err
 		}
 	}
@@ -481,8 +482,8 @@ func copyOptions(in map[string]any) driver.Options {
 	return out
 }
 
-func indexModelItemIDs(ids map[string]uint64, items []meta.Item) error {
-	byID := make(map[uint64]meta.Item, len(items))
+func indexModelItemIDs(ids map[string]uint64, items []meta.PredefinedItem) error {
+	byID := make(map[uint64]meta.PredefinedItem, len(items))
 	for _, item := range items {
 		id := item.ID()
 		if id == 0 {
@@ -662,7 +663,7 @@ func (s *schema) convertModel(model meta.Model) error {
 			tab.storage = append(tab.storage, storage)
 		}
 	}
-	items := model.Items()
+	items := model.Predefined()
 	if len(items) != 0 {
 		tab.items = make(map[uint64]driver.DataObject, len(items))
 	}
@@ -722,7 +723,7 @@ func (s *schema) itemValue(attr meta.Attribute, v any) (any, error) {
 			if err != nil {
 				return nil, fmt.Errorf("schema: %s: %w", attr.Path(), err)
 			}
-			if info.Target.Kind() == meta.KindType && info.PrimitiveTypeName() == meta.TypeBinary && value != nil {
+			if info.IsPrimitive() && info.PrimitiveTypeName() == meta.TypeBinary && value != nil {
 				if text, ok := value.(string); ok {
 					value = []byte(text)
 				}
@@ -748,8 +749,7 @@ func (s *schema) itemScalarValue(info meta.TypeInfo, v any) (any, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid enum value %v", v)
 		}
-		enum := info.Target.(meta.Enum)
-		if item := enum.Item(strings.TrimPrefix(name, enum.Path()+".")); item != nil {
+		if item := info.Target.(meta.Enum).Item(name); item != nil {
 			return item.ID(), nil
 		}
 		return nil, fmt.Errorf("unknown enum value %q", name)
