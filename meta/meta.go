@@ -215,6 +215,11 @@ type Attribute interface {
 	// Type returns the resolved value type and its cardinality.
 	Type() TypeInfo
 
+	// IsCreated reports whether this is the scalar datetime field named created.
+	IsCreated() bool
+	// IsUpdated reports whether this is the scalar datetime field named updated.
+	IsUpdated() bool
+
 	// Required reports whether the attribute requires a nonempty input value.
 	// When omitted, the setting defaults to whether the attribute belongs to a unique index.
 	Required() bool

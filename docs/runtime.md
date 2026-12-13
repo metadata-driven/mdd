@@ -645,6 +645,10 @@ if user.IsNew() {
 }
 ```
 
+Use `meta.Attribute.IsCreated()` and `meta.Attribute.IsUpdated()` to identify
+automatic timestamps. For a bound attribute, call `attr.Meta().IsCreated()`
+or `attr.Meta().IsUpdated()`.
+
 If a model declares a scalar `datetime` attribute named `created`, a new
 object's empty value is filled with the current time before its first write and
 `OnNew`. An explicitly supplied time is preserved. A scalar `datetime`

@@ -595,19 +595,20 @@ func (s *schema) convertModel(model meta.Model) error {
 		if err != nil {
 			return err
 		}
-		tab.Attrs[attr.Name()].table = storage
+		field := tab.Attrs[attr.Name()]
+		field.table = storage
 		col, err := column(attr)
 		if err != nil {
 			return err
 		}
 		storage.Table.Columns = append(storage.Table.Columns, col)
-		tab.Attrs[attr.Name()].column = col
-	}
-	if attr := tab.Attrs["created"]; attr != nil && attr.column != nil && attr.column.Type == driver.TypeDatetime {
-		tab.created = attr
-	}
-	if attr := tab.Attrs["updated"]; attr != nil && attr.column != nil && attr.column.Type == driver.TypeDatetime {
-		tab.updated = attr
+		field.column = col
+		switch {
+		case attr.IsCreated():
+			tab.created = field
+		case attr.IsUpdated():
+			tab.updated = field
+		}
 	}
 	for _, idx := range model.Indexes() {
 		kind := idx.IndexType()

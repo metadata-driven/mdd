@@ -111,15 +111,19 @@ func (o *object) prepareCreated() {
 	if o.tab.created == nil {
 		return
 	}
-	if value, ok := o.changes["created"].(time.Time); ok && !value.IsZero() {
+	name := o.tab.created.Name()
+	if value, ok := o.changes[name].(time.Time); ok && !value.IsZero() {
 		return
 	}
-	o.Set("created", time.Now())
+	o.Set(name, time.Now())
 }
 
 func (o *object) onCommit() {
-	if _, fixed := o.tab.items[o.id]["updated"]; o.tab.updated != nil && !fixed {
-		o.Set("updated", time.Now())
+	if attr := o.tab.updated; attr != nil {
+		name := attr.Name()
+		if _, fixed := o.tab.items[o.id][name]; !fixed {
+			o.Set(name, time.Now())
+		}
 	}
 	if hook, ok := o.self.(interface{ OnCommit() }); ok {
 		hook.OnCommit()
@@ -517,7 +521,7 @@ func (o *object) Set(attr string, v any) {
 		panic(fmt.Errorf("mdd: %s has no storage column", metaAttr.Path()))
 	}
 	value := o.castValue(metaAttr, v)
-	if metaAttr == o.tab.created && o.id == 0 && (v == nil || reflect.ValueOf(v).IsZero()) {
+	if o.id == 0 && metaAttr.IsCreated() && (v == nil || reflect.ValueOf(v).IsZero()) {
 		value = time.Time{}
 	}
 	o.ctx.txSet(o)

@@ -685,6 +685,14 @@ func (o *node) Type() TypeInfo {
 	})
 }
 
+func (o *node) IsCreated() bool { return o.name == "created" && o.isScalarDatetime() }
+func (o *node) IsUpdated() bool { return o.name == "updated" && o.isScalarDatetime() }
+
+func (o *node) isScalarDatetime() bool {
+	info := o.Type()
+	return !info.Collection && !info.Set && info.PrimitiveTypeName() == TypeDatetime
+}
+
 func (o *node) Query() string {
 	return cached(o, cacheQuery, func() string {
 		if o.Kind() != KindSet {
