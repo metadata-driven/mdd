@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -29,23 +30,67 @@ var TemplateEngine = struct {
 		return xtpl.ParseTemplate(expr, "{{", "}}", nil)
 	},
 	Query: func(expr string) (Template, error) {
-		return xtpl.ParseTemplate(expr, "{{", "}}", func(value any) io.Reader {
-			if xtpl.IsNil(value) {
-				return strings.NewReader("null")
-			}
-			switch v := value.(type) {
-			case interface {
-				objectValue
-				ID() uint64
-			}:
-				value = v.ID()
-			case []Object:
-				value = driver.Cast(v, driver.TypeID, true)
-			}
-			data, _ := json.Marshal(value)
-			return bytes.NewReader(data)
-		})
+		return xtpl.ParseTemplate(expr, "{{", "}}", marshalQueryValue)
 	},
+}
+
+func marshalQueryValue(value any) io.Reader {
+	data := must(json.Marshal(queryValue(value, nil)))
+	return bytes.NewReader(data)
+}
+
+// Bind references independently of their public JSON representation.
+func queryValue(value any, parents []reflect.Value) any {
+	if xtpl.IsNil(value) {
+		return nil
+	}
+	if set, ok := value.(interface{ objectSet() *ObjectSet }); ok {
+		value = set.objectSet()
+	}
+	switch v := value.(type) {
+	case interface {
+		objectValue
+		ID() uint64
+	}:
+		return v.ID()
+	case EnumItem:
+		return v.Path()
+	case *ObjectSet:
+		ids := v.IDs()
+		if ids == nil {
+			return []uint64{}
+		}
+		return ids
+	case json.Marshaler:
+		return value
+	}
+
+	items := reflect.ValueOf(value)
+	if items.Kind() != reflect.Array && items.Kind() != reflect.Slice {
+		return value
+	}
+	elem := items.Type().Elem()
+	switch elem.Kind() {
+	case reflect.Interface, reflect.Array, reflect.Slice:
+		// A nested list can refer back to itself before json.Marshal sees it.
+		if items.Kind() == reflect.Slice {
+			for _, parent := range parents {
+				if parent.Pointer() == items.Pointer() && parent.Len() == items.Len() {
+					panic(fmt.Errorf("mdd: cyclic query value of type %T", value))
+				}
+			}
+			parents = append(parents, items)
+		}
+	default:
+		if !elem.Implements(reflect.TypeFor[objectValue]()) && !elem.Implements(reflect.TypeFor[EnumItem]()) {
+			return value
+		}
+	}
+	values := make([]any, items.Len())
+	for i := range values {
+		values[i] = queryValue(items.Index(i).Interface(), parents)
+	}
+	return values
 }
 
 type templateCache struct {

@@ -276,13 +276,20 @@ for a configuration compiles and caches model `to_title`, `to_description`, and
 reports syntax errors with the metadata path and field. Applications can replace
 `mdd.TemplateEngine.Text` and `mdd.TemplateEngine.Query` before opening. Both
 default parsers use `{{...}}` for expressions and treat single braces as
-literal text. The default query template encodes model objects as IDs and
-metadata nodes as JSON strings containing their canonical paths. For example,
+literal text.
+
+The default query template binds model objects by ID and enum items by
+canonical path, independently of their `MarshalJSON` methods. For example,
 when `type` holds the admin enum item, `where(type={{type}})` renders as
-`where(type="user.type.admin")`. Slices and arrays of enum items render as
-lists of paths. MDD resolves each path to an ID using the field's enum after
-`xquery` parses the query. Use `{{type.Name}}` for the local name or
-`{{type.ID}}` for the numeric ID.
+`where(type="user.type.admin")`. MDD resolves the path to an ID using the
+field's enum. Use `{{type.Name}}` for the local name or `{{type.ID}}` for the
+numeric ID.
+
+Arrays and slices of references, including mixed `[]any` lists, apply these
+rules to each element. A `*Set[T]` or `*ObjectSet` runs its query during
+template evaluation and supplies the matching IDs. An empty set renders as
+`[]`, so `where(id={{selection}})` matches no records. Nil values render as
+`null`. Other values use standard JSON encoding.
 
 The shared schema captures the configured parsers on the first `Open()`.
 `Set.Query` expressions are compiled and cached on first use. Rendered set
