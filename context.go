@@ -40,15 +40,17 @@ type Context struct {
 	timeoutParent   context.Context
 	timeoutCancel   context.CancelFunc
 	txStarted       bool
+	readOnly        bool
 
 	objects map[objectKey]*object
 	txs     map[*driver.Database]driver.Transaction
 
-	pending       *object
-	commitQueue   []*object
-	commitWritten map[*object]bool // Also records which objects are queued.
-	committing    bool
-	afterCommit   bool
+	transientObjects []*object
+	pending          *object
+	commitQueue      []*object
+	commitWritten    map[*object]bool // Also records which objects are queued.
+	committing       bool
+	afterCommit      bool
 }
 
 type webContext interface {
@@ -109,6 +111,15 @@ func (ctx *Context) transaction(db *driver.Database) driver.Transaction {
 	return tx
 }
 
+// IsReadOnly reports whether the context prevents writes to storage.
+func (ctx *Context) IsReadOnly() bool { return ctx.readOnly }
+
+func (ctx *Context) requirePersistent(operation string) {
+	if ctx.readOnly {
+		panic("mdd: " + operation + " is unavailable in read-only mode")
+	}
+}
+
 func (ctx *Context) checkWritable() {
 	check(ctx.Err())
 	if ctx.afterCommit {
@@ -132,9 +143,10 @@ func (ctx *Context) Rollback() {
 // RawTransaction flushes pending model changes and returns the context's
 // driver transaction for the named metadata source. Use Context.Commit or
 // Context.Rollback to end it. Direct writes bypass model hooks and cache
-// invalidation. This method is unavailable during OnAfterCommit and panics
-// if the source is unknown or preparing the transaction fails.
+// invalidation. This method panics in read-only mode, during OnAfterCommit,
+// for an unknown source, or when preparing the transaction fails.
 func (ctx *Context) RawTransaction(source string) driver.Transaction {
+	ctx.requirePersistent("raw transaction")
 	ctx.checkWritable()
 	db := ctx.schema.databaseByName[source]
 	if db == nil {
@@ -156,6 +168,9 @@ func (ctx *Context) RawSQLTransaction(source string) driver.SQLTransaction {
 
 func (ctx *Context) txSet(obj *object) {
 	ctx.checkWritable()
+	if ctx.readOnly {
+		return
+	}
 	if obj.id == 0 && ctx.pending != obj {
 		panic("mdd: cannot change an unsaved object while it is being written")
 	}
@@ -217,6 +232,9 @@ func (ctx *Context) txFetch(
 	fetcher func(uint64, []any) error,
 ) {
 	check(ctx.Err())
+	if rawSQL != nil || len(query.SQLFilters) != 0 {
+		ctx.requirePersistent("native SQL")
+	}
 	ctx.flush()
 	tx := ctx.transaction(tab.Database)
 	if rawSQL != nil {
@@ -261,6 +279,9 @@ func parseSQLID(value any) (uint64, error) {
 
 func (ctx *Context) flush() {
 	check(ctx.Err())
+	if ctx.readOnly {
+		return
+	}
 	for ctx.pending != nil {
 		check(ctx.Err())
 		obj := ctx.pending
@@ -330,6 +351,11 @@ func (ctx *Context) clearTxs() {
 		ctx.pending.clearCache()
 	}
 	ctx.pending = nil
+	for _, obj := range ctx.transientObjects {
+		obj.clearCache()
+		obj.isNew = false
+	}
+	ctx.transientObjects = nil
 	clear(ctx.commitWritten)
 	for _, obj := range ctx.commitQueue {
 		obj.isNew = false
@@ -339,6 +365,7 @@ func (ctx *Context) clearTxs() {
 }
 
 func (ctx *Context) commit() {
+	ctx.requirePersistent("commit")
 	check(ctx.Err())
 	if ctx.committing {
 		panic("mdd: recursive commit")
@@ -404,6 +431,10 @@ func (ctx *Context) newObject(tab *metaTable, id uint64) *object {
 	obj := tab.factory.newObject()
 	obj.initObject(ctx, tab, id)
 	if id == 0 {
+		if ctx.readOnly {
+			ctx.transientObjects = append(ctx.transientObjects, obj)
+			return obj
+		}
 		ctx.flush()
 		ctx.pending = obj
 		ctx.track(obj)

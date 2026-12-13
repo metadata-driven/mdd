@@ -628,7 +628,7 @@ commit and rollback. At the driver level, `Get` returns `driver.ErrNotFound` for
 a missing record, while deleting one is a no-op.
 
 `Object.UID()` joins the model path and object ID with a hyphen, as in `user-123`.
-For a new object, it writes the object to obtain its ID, just like `ID()`.
+In a writable execution, it writes a new object to obtain its ID, just like `ID()`.
 It returns an empty string when the object has no ID, including a nil object or
 an object deleted before it was written.
 
@@ -848,6 +848,37 @@ Reserve predefined IDs for their declared items when using persistent storage.
 returned as lazy readers.
 
 ## Transactions
+
+### Read-only execution
+
+Use `app.ExecuteReadOnly` to inspect a new or edited object without writing it.
+The context reports `ctx.IsReadOnly() == true` before `OnInit` runs. Its mode
+stays fixed until execution ends.
+
+```go
+err := app.ExecuteReadOnly(nil, func(ctx *Context) {
+    order := ctx.NewSet("orders").Add()
+    order.Set("paid", true)
+    for user := range order.Attr("user").Lookup().All() {
+        fmt.Println(user.String())
+    }
+})
+```
+
+Both typed and dynamic setters keep changes in memory. Reads on the same
+object see them. Queries select stored rows, so unsaved objects do not appear
+in a result set and filters use stored values. Lookup templates see the
+owner's current field values. A new object has `IsNew() == true`, ID zero and
+an empty UID. A lookup that reads its owner's missing ID fails with HTTP 422.
+
+Read-only executions never flush writes or run `OnNew`, `OnDelete`, `OnCommit`
+or `OnAfterCommit`. They roll back open read transactions on exit. Deleting
+records, calling `Commit`, requesting raw transactions and executing driver-native
+SQL (including `WhereSQL`) panic in read-only mode. The application returns an error
+if the panic reaches `ExecuteReadOnly`. This guarantee covers operations through
+the read-only context. Application code must guard external side effects separately.
+
+### Writable execution
 
 A context opens a separate driver transaction for each metadata source on
 first use. `Object.Set` and typed model setters buffer changes for one object

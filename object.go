@@ -66,6 +66,7 @@ type object struct {
 	loaded   bool
 	deleted  bool
 	deleting bool
+	inLookup bool
 }
 
 var _ Object = (*object)(nil)
@@ -155,6 +156,12 @@ func (o *object) ID() uint64 {
 		return 0
 	}
 	if o.id == 0 && o.ctx != nil && !o.deleted {
+		if o.ctx.readOnly {
+			if o.inLookup {
+				panic(NewHTTPError(http.StatusUnprocessableEntity, "This lookup requires a saved record."))
+			}
+			return 0
+		}
 		o.ctx.txGet(o.tab, o)
 	}
 	return o.id
@@ -178,7 +185,8 @@ func (o *object) IsPredefined() bool {
 }
 
 // UID returns the model path and numeric ID, separated by a hyphen.
-// It assigns an ID to a new object in the same way as ID.
+// Like ID, it assigns an ID on first use in a writable context.
+// New objects in a read-only context have no UID.
 func (o *object) UID() string {
 	if o == nil {
 		return ""
@@ -313,6 +321,7 @@ func (o *object) Delete() {
 	if o == nil {
 		return
 	}
+	o.ctx.requirePersistent("delete")
 	o.ctx.checkWritable()
 	if o.IsPredefined() {
 		panic(NewHTTPError(http.StatusUnprocessableEntity, "mdd: predefined records cannot be deleted"))
@@ -424,7 +433,7 @@ func (o *object) getValue(attr string) (any, *metaAttribute, *Context) {
 		}
 		return value, metaAttr, o.ctx
 	}
-	if value, ok := o.changes[attr]; ok && !metaAttr.Type().IsFile() {
+	if value, ok := o.changes[attr]; ok && (o.ctx.readOnly || !metaAttr.Type().IsFile()) {
 		return value, metaAttr, o.ctx
 	}
 	if value, ok := o.data[attr]; ok {

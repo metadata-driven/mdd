@@ -72,6 +72,11 @@ func (a *Attribute) Lookup() *ObjectSet {
 	ctx := a.owner.ctx
 	set := ctx.NewSet(info.Model.SetName())
 	if expression := a.meta.LookupQuery(); expression != "" {
+		// A missing owner ID must never become a lookup filter for ID zero.
+		if ctx.readOnly && a.owner.id == 0 && !a.owner.inLookup {
+			a.owner.inLookup = true
+			defer func() { a.owner.inLookup = false }()
+		}
 		set.query = ctx.schema.parseQuery(expression, set.tab.Table.Name, a.owner.self)
 	}
 	return set

@@ -117,7 +117,15 @@ func (a *application) initPredefined() error {
 }
 
 func (a *Application[C]) Execute(c context.Context, fn func(*C)) error {
-	_, err := a.execute(c, nil, nil, "", fn)
+	_, err := a.execute(c, nil, nil, "", false, fn)
+	return err
+}
+
+// ExecuteReadOnly runs fn without writing to storage. Add and Set affect only
+// objects in memory. Read-only mode starts before OnInit and all open
+// transactions roll back on exit.
+func (a *Application[C]) ExecuteReadOnly(c context.Context, fn func(*C)) error {
+	_, err := a.execute(c, nil, nil, "", true, fn)
 	return err
 }
 
@@ -131,7 +139,7 @@ func (a *Application[C]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var base *Context
 	var err error
 	if _, ok := any((*C)(nil)).(webContext); ok {
-		base, err = a.execute(nil, w, r, logPrefix, func(ctx *C) {
+		base, err = a.execute(nil, w, r, logPrefix, false, func(ctx *C) {
 			any(ctx).(webContext).HandleHTTP()
 		})
 	} else {
@@ -157,6 +165,7 @@ func (a *Application[C]) execute(
 	w io.Writer,
 	r *http.Request,
 	logPrefix string,
+	readOnly bool,
 	fn func(*C),
 ) (base *Context, err error) {
 	if r != nil {
@@ -187,13 +196,19 @@ func (a *Application[C]) execute(
 	core := any(ctx).(interface{ contextCore() *Context }).contextCore()
 	core.initContext(c, ctx, &a.application, w, r)
 	base = core
+	base.readOnly = readOnly
 	base.SetLogPrefix(logPrefix)
 	check(base.Err())
 	if hook, ok := any(ctx).(interface{ OnInit() }); ok {
 		hook.OnInit()
 	}
 	fn(ctx)
-	base.commit()
+	if readOnly {
+		check(base.Err())
+		base.rollback()
+	} else {
+		base.commit()
+	}
 	return base, nil
 }
 
@@ -218,7 +233,7 @@ func (a *Application[C]) Cron(c context.Context, period time.Duration, fn func(c
 		if c.Err() != nil {
 			return
 		}
-		_, _ = a.execute(c, nil, nil, "cron", fn)
+		_, _ = a.execute(c, nil, nil, "cron", false, fn)
 	}
 }
 

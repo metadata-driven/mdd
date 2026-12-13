@@ -140,6 +140,7 @@ func (s *ObjectSet) Delete() {
 	if s == nil {
 		return
 	}
+	s.ctx.requirePersistent("delete")
 	s.ctx.checkWritable()
 	ids := s.IDs()
 	for _, id := range ids {
