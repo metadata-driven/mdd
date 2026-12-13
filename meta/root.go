@@ -282,14 +282,14 @@ func (o *nodeRoot) indexReferencePaths() {
 	o.referencePaths = make(map[string]string)
 	for path, attr := range o.attrsByPath {
 		typ := attr.Type()
-		if !typ.IsReference() {
+		if !typ.IsRef() {
 			continue
 		}
-		o.referencePaths[path] = typ.Target.Path()
-		if typ.Target.Kind() == KindModel {
-			alias := attr.Parent().Path() + "." + typ.Target.Name()
+		o.referencePaths[path] = typ.Node.Path()
+		if typ.IsModel() {
+			alias := attr.Parent().Path() + "." + typ.Model.Name()
 			if o.attrsByPath[alias] == nil {
-				o.referencePaths[alias] = typ.Target.Path()
+				o.referencePaths[alias] = typ.Node.Path()
 			}
 		}
 	}

@@ -33,46 +33,44 @@ func validationAttributeValue(attr Attribute, value any, location string) {
 			panic(fmt.Errorf("%s must be a list", location))
 		}
 		for i := range list.Len() {
-			validationSingleValue(attr, list.Index(i).Interface(), fmt.Sprintf("%s[%d]", location, i))
+			validationSingleValue(typeInfo, list.Index(i).Interface(), fmt.Sprintf("%s[%d]", location, i))
 		}
 		return
 	}
-	validationSingleValue(attr, value, location)
+	validationSingleValue(typeInfo, value, location)
 }
 
-func validationSingleValue(attr Attribute, value any, location string) {
+func validationSingleValue(typeInfo TypeInfo, value any, location string) {
 	if value == nil {
 		return
 	}
-	target := attr.Type().Target
-	switch target.Kind() {
-	case KindEnum:
+	switch {
+	case typeInfo.IsEnum():
 		name, ok := value.(string)
-		if ok && target.(Enum).Item(name) != nil {
+		if ok && typeInfo.Enum.Item(name) != nil {
 			return
 		}
-		panic(fmt.Errorf("%s: %v is not an item of enum %q", location, value, target.Path()))
-	case KindModel:
+		panic(fmt.Errorf("%s: %v is not an item of enum %q", location, value, typeInfo.Enum.Path()))
+	case typeInfo.IsModel():
 		if path, ok := value.(string); ok {
-			if item := target.Root().Lookup(path); item != nil && item.Kind() == KindPredefinedItem {
-				if parent := item.Parent(); parent != nil && parent.Path() == target.Path() {
+			if item := typeInfo.Model.Root().Lookup(path); item != nil && item.Kind() == KindPredefinedItem {
+				if parent := item.Parent(); parent != nil && parent.Path() == typeInfo.Model.Path() {
 					return
 				}
-				panic(fmt.Errorf("%s: predefined item %q does not belong to model %q", location, path, target.Path()))
+				panic(fmt.Errorf("%s: predefined item %q does not belong to model %q", location, path, typeInfo.Model.Path()))
 			}
 		}
 		if !validationInteger(value, false) {
 			panic(fmt.Errorf("%s: value %v is incompatible with type %q", location, value, TypeID))
 		}
 	default:
-		validationScalarValue(attr, value, location)
+		validationScalarValue(typeInfo, value, location)
 	}
 }
 
-func validationScalarValue(attr Attribute, value any, location string) {
-	typeInfo := attr.Type()
+func validationScalarValue(typeInfo TypeInfo, value any, location string) {
 	target := typeInfo.Primitive
-	if target == nil || target.Kind() != KindType {
+	if target == nil {
 		panic(fmt.Errorf("%s: value has no scalar storage type", location))
 	}
 	valid := false
@@ -124,7 +122,7 @@ func validationScalarValue(attr Attribute, value any, location string) {
 		}
 	}
 	if !valid {
-		panic(fmt.Errorf("%s: value %v is incompatible with type %q", location, value, typeInfo.Expr))
+		panic(fmt.Errorf("%s: value %v is incompatible with type %q", location, value, typeInfo))
 	}
 }
 

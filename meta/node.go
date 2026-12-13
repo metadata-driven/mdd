@@ -662,38 +662,27 @@ func (o *node) Type() TypeInfo {
 			parsed.name = o.path
 		}
 		result := TypeInfo{
-			Expr:       parsed.expression(),
-			Target:     o.root.typeByReference(parsed.name),
+			expr:       parsed.expression(),
+			Node:       o.root.typeByReference(parsed.name),
 			Collection: parsed.collection,
 			Set:        parsed.isSet,
 			Length:     parsed.length,
 			Precision:  parsed.precision,
 			Scale:      parsed.scale,
 		}
-		if result.Target == nil {
+		if result.Node == nil {
 			panic(fmt.Errorf("%s references unknown type %q", o.Path(), parsed.name))
 		}
-		if result.Set {
-			return result
-		}
-		switch result.Target.Kind() {
+		switch result.Node.Kind() {
 		case KindType:
-			result.Primitive = result.Target.(Primitive)
-		case KindEnum:
-			result.Primitive = o.root.Type(TypeString).(Primitive)
+			result.Primitive = result.Node
 		case KindModel:
-			result.Primitive = o.root.Type(TypeID).(Primitive)
+			result.Model = result.Node.(Model)
+		case KindEnum:
+			result.Enum = result.Node.(Enum)
 		}
 		return result
 	})
-}
-
-func (o *node) Enum() Enum {
-	target := o.Type().Target
-	if target != nil && target.Kind() == KindEnum {
-		return target.(Enum)
-	}
-	return nil
 }
 
 func (o *node) Query() string {
@@ -792,16 +781,16 @@ func (o *node) validateAttribute() {
 	}
 	typeInfo := o.Type()
 	if typeInfo.Collection && typeInfo.IsPrimitive() {
-		switch typeInfo.Target.Name() {
+		switch typeInfo.Primitive.Name() {
 		case TypeBool, TypeJSON, TypeFile:
-			panic(fmt.Errorf("%s: %s attributes cannot be collections", o.Path(), typeInfo.Target.Name()))
+			panic(fmt.Errorf("%s: %s attributes cannot be collections", o.Path(), typeInfo.Primitive.Name()))
 		}
 	}
 	if o.raw.Has("query") && o.raw["query"] != nil && !typeInfo.Set {
 		panic(fmt.Errorf("%s.query requires a set<T> attribute", o.Path()))
 	}
 	if o.raw.Has("lookup") && o.raw["lookup"] != nil {
-		if !typeInfo.IsReference() || typeInfo.Set {
+		if !typeInfo.IsRef() || typeInfo.Set {
 			panic(fmt.Errorf("%s.lookup requires a model or enum reference", o.Path()))
 		}
 	}

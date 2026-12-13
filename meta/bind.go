@@ -132,7 +132,7 @@ func bindingNames(cfg Config, path, embedded string, attribute Attribute) map[bi
 		parent = cfg.Lookup(path)
 	}
 	if attribute != nil {
-		parent = attribute.Enum()
+		parent = attribute.Type().Enum
 	}
 	switch path {
 	case "sources":
@@ -201,7 +201,7 @@ func bindField(value reflect.Value, field reflect.StructField, cfg Config, paren
 	}
 	qualified := strings.Contains(path, ".")
 	if attribute != nil && field.Type == bindEnumItemType {
-		enum := attribute.Enum()
+		enum := attribute.Type().Enum
 		if enum == nil {
 			return fmt.Errorf("meta: bind %s: attribute %q has no enum", fieldPath, attribute.Path())
 		}

@@ -214,8 +214,6 @@ type Attribute interface {
 
 	// Type returns the resolved value type and its cardinality.
 	Type() TypeInfo
-	// Enum returns the enumeration used by the attribute's values, or nil.
-	Enum() Enum
 
 	// Required reports whether the attribute requires a nonempty input value.
 	// When omitted, the setting defaults to whether the attribute belongs to a unique index.

@@ -880,8 +880,17 @@ the same value. `Item` returns nil for a path belonging to another enum.
 `Items()`, or nil if the value is absent. `Items()` returns values in
 declaration order.
 
-`Attribute.Enum()` returns the enumeration used by a scalar or collection
-attribute. It returns `nil` for other attribute types.
+In Go, `info := attr.Type()` describes the value type or, for a collection or
+set, its element type. Exactly one of `info.Primitive`, `info.Model`, and
+`info.Enum` is set. It refers to the same node as `info.Node`.
+Use `IsPrimitive()`, `IsModel()`, or `IsEnum()` to check the type.
+`IsRef()` covers both models and enums. For either kind of reference,
+`PrimitiveTypeName()` returns an empty string.
+
+`StorageType()` returns the primitive name for a stored value or a collection
+element. Model and enum references use `id`. For example, `user[]` returns
+`id` even when the driver stores the collection as JSON. A queryable
+`set<user>` returns an empty string because it has no stored value.
 
 `Attr` also follows attribute references. If `user.orders` targets
 `order`, then `user.orders.account`, `user.order.account`, and `order.account`

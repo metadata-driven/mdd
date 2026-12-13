@@ -386,11 +386,11 @@ func (o *object) Get(attr string) any {
 		return value
 	}
 	info := field.Type()
-	if !info.IsReference() {
+	if !info.IsRef() {
 		return value
 	}
 	target := reflect.TypeFor[Object]()
-	if info.Target.Kind() == meta.KindEnum {
+	if info.IsEnum() {
 		target = reflect.TypeFor[EnumItem]()
 	}
 	if info.Collection {
@@ -526,9 +526,9 @@ func (o *object) Set(attr string, v any) {
 
 func (o *object) castValue(attr *metaAttribute, value any) any {
 	info := attr.Type()
-	if attr.Enum() != nil {
+	if info.IsEnum() {
 		if !info.Collection {
-			return driver.Cast(attr.enumValueID(value), driver.TypeID, false)
+			return driver.Cast(attr.enumValueID(info.Enum, value), driver.TypeID, false)
 		}
 		if value == nil {
 			return nil
@@ -539,7 +539,7 @@ func (o *object) castValue(attr *metaAttribute, value any) any {
 		}
 		ids := make([]any, list.Len())
 		for i := range ids {
-			ids[i] = attr.enumValueID(list.Index(i).Interface())
+			ids[i] = attr.enumValueID(info.Enum, list.Index(i).Interface())
 		}
 		return driver.Cast(ids, driver.TypeID, true)
 	}

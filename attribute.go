@@ -66,11 +66,11 @@ func (a *Attribute) Lookup() *ObjectSet {
 		return nil
 	}
 	info := a.meta.Type()
-	if info.Set || !info.IsReference() || info.Target.Kind() != meta.KindModel {
+	if info.Set || !info.IsModel() {
 		return nil
 	}
 	ctx := a.owner.ctx
-	set := ctx.NewSet(info.Target.(meta.Model).SetName())
+	set := ctx.NewSet(info.Model.SetName())
 	if expression := a.meta.LookupQuery(); expression != "" {
 		set.query = ctx.schema.parseQuery(expression, set.tab.Table.Name, a.owner.self)
 	}

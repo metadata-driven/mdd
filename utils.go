@@ -247,7 +247,7 @@ func storedScalar[T any](value any, name string) T {
 }
 
 func convertAttribute(value any, attr *metaAttribute, ctx *Context, target reflect.Type, name string) reflect.Value {
-	if attr == nil || attr.Type().Target == nil {
+	if attr == nil || attr.Type().Node == nil {
 		return convertValue(value, target, name)
 	}
 	info := attr.Type()
@@ -257,7 +257,7 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 			return convertValue(value, target, attr.Path())
 		}
 		element = target.Elem()
-		if info.IsPrimitive() && info.PrimitiveTypeName() == meta.TypeBinary && isBinaryType(element) {
+		if info.PrimitiveTypeName() == meta.TypeBinary && isBinaryType(element) {
 			list := reflect.ValueOf(value)
 			if list.Kind() != reflect.Slice && list.Kind() != reflect.Array {
 				panic(fmt.Errorf("mdd: %s is not a list", attr.Path()))
@@ -286,26 +286,26 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 	}
 	dynamicObject := element == reflect.TypeFor[Object]()
 	dynamicEnumItem := element == reflect.TypeFor[EnumItem]()
-	if !info.IsReference() || (element.Kind() != reflect.Pointer && !dynamicObject && !dynamicEnumItem) {
+	if !info.IsRef() || (element.Kind() != reflect.Pointer && !dynamicObject && !dynamicEnumItem) {
 		return convertValue(value, target, attr.Path())
 	}
 	var resolve func(any, string) reflect.Value
-	switch info.Target.Kind() {
-	case meta.KindModel:
+	switch {
+	case info.IsModel():
 		if dynamicEnumItem {
 			panic(fmt.Errorf("mdd: %s references a model; use mdd.Object", attr.Path()))
 		}
 		var tab *metaTable
 		if dynamicObject {
-			tab = ctx.schema.tables[info.Target.Path()]
+			tab = ctx.schema.tables[info.Model.Path()]
 			if tab == nil {
 				panic(fmt.Errorf("mdd: %s references a different model type", attr.Path()))
 			}
 		} else {
 			tab = ctx.schema.metaTableByType(element.Elem())
 		}
-		if tab.Model.Path() != info.Target.Path() {
-			panic(fmt.Errorf("mdd: %s references model %q, not %q", attr.Path(), info.Target.Path(), tab.Model.Path()))
+		if tab.Model.Path() != info.Model.Path() {
+			panic(fmt.Errorf("mdd: %s references model %q, not %q", attr.Path(), info.Model.Path(), tab.Model.Path()))
 		}
 		resolve = func(item any, path string) reflect.Value {
 			if item == nil {
@@ -317,8 +317,8 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 			}
 			return reflect.ValueOf(ctx.newObject(tab, id).self)
 		}
-	case meta.KindEnum:
-		enum := info.Target.(meta.Enum)
+	case info.IsEnum():
+		enum := info.Enum
 		if !dynamicEnumItem {
 			panic(fmt.Errorf("mdd: %s references an enum; use mdd.EnumItem", attr.Path()))
 		}

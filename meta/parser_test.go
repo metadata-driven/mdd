@@ -78,38 +78,45 @@ func TestParseYAMLAttributeDomains(t *testing.T) {
 func TestParseYAMLTypesAndReferences(t *testing.T) {
 	cfg := parseConfig(t, string(testConfigData))
 	for _, tc := range []struct {
-		path, expression, target, storage string
-		collection, set, reference        bool
-		length, precision, scale          int
+		path, expression, target   string
+		collection, set, reference bool
+		length, precision, scale   int
 	}{
-		{path: "user.login", expression: "string(25)", target: "types.string", storage: "types.string", length: 25},
-		{path: "user.display_name", expression: "string", target: "types.string", storage: "types.string"},
-		{path: "user.birthday", expression: "datetime", target: "types.datetime", storage: "types.datetime"},
-		{path: "user.manager", expression: "user", target: "user", storage: "types.id", reference: true},
-		{path: "user.best_friends", expression: "user[]", target: "user", storage: "types.id", collection: true, reference: true},
-		{path: "user.tags", expression: "string[]", target: "types.string", storage: "types.string", collection: true},
-		{path: "user.type", expression: "user.type", target: "user.type", storage: "types.string", reference: true},
-		{path: "user.previous_type", expression: "user.type", target: "user.type", storage: "types.string", reference: true},
-		{path: "user.permissions", expression: "user.permissions[]", target: "user.permissions", storage: "types.string", collection: true, reference: true},
+		{path: "user.login", expression: "string(25)", target: "types.string", length: 25},
+		{path: "user.display_name", expression: "string", target: "types.string"},
+		{path: "user.birthday", expression: "datetime", target: "types.datetime"},
+		{path: "user.manager", expression: "user", target: "user", reference: true},
+		{path: "user.best_friends", expression: "user[]", target: "user", collection: true, reference: true},
+		{path: "user.tags", expression: "string[]", target: "types.string", collection: true},
+		{path: "user.type", expression: "user.type", target: "user.type", reference: true},
+		{path: "user.previous_type", expression: "user.type", target: "user.type", reference: true},
+		{path: "user.permissions", expression: "user.permissions[]", target: "user.permissions", collection: true, reference: true},
 		{path: "user.orders", expression: "set<order>", target: "order", set: true, reference: true},
-		{path: "session.host", expression: "host", target: "host", storage: "types.id", reference: true},
-		{path: "order.amount", expression: "number(12,2)", target: "types.number", storage: "types.number", precision: 12, scale: 2},
-		{path: "user.avatar", expression: "file", target: "types.file", storage: "types.file"},
-		{path: "session.payload", expression: "binary", target: "types.binary", storage: "types.binary"},
+		{path: "session.host", expression: "host", target: "host", reference: true},
+		{path: "order.amount", expression: "number(12,2)", target: "types.number", precision: 12, scale: 2},
+		{path: "user.avatar", expression: "file", target: "types.file"},
+		{path: "session.payload", expression: "binary", target: "types.binary"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			attr := cfg.Attr(tc.path)
 			typeInfo := attr.Type()
-			assertEqual(t, typeInfo.Expr, tc.expression)
-			assertSameNode(t, typeInfo.Target, cfg.Lookup(tc.target))
-			var storage Node
-			if tc.storage != "" {
-				storage = cfg.Lookup(tc.storage)
+			node := cfg.Lookup(tc.target)
+			assertSameNode(t, typeInfo.Node, node)
+			var primitive, model, enum Node
+			switch node.Kind() {
+			case KindType:
+				primitive = node
+			case KindModel:
+				model = node
+			case KindEnum:
+				enum = node
 			}
-			assertSameNode(t, typeInfo.Primitive, storage)
+			assertSameNode(t, typeInfo.Primitive, primitive)
+			assertSameNode(t, typeInfo.Model, model)
+			assertSameNode(t, typeInfo.Enum, enum)
 			assertEqual(t, typeInfo.Collection, tc.collection)
 			assertEqual(t, typeInfo.Set, tc.set)
-			assertEqual(t, typeInfo.IsReference(), tc.reference)
+			assertEqual(t, typeInfo.IsRef(), tc.reference)
 			assertEqual(t, typeInfo.Length, tc.length)
 			assertEqual(t, typeInfo.Precision, tc.precision)
 			assertEqual(t, typeInfo.Scale, tc.scale)
@@ -121,7 +128,7 @@ func TestParseYAMLTypesAndReferences(t *testing.T) {
 		model := lookupNode(t, cfg, name)
 		id := findByName(model.Attrs(), "id")
 		assertNode(t, id, KindAttr, "id", name+".id")
-		assertSameNode(t, id.Type().Target, cfg.Lookup("types.id"))
+		assertSameNode(t, id.Type().Primitive, cfg.Lookup("types.id"))
 	}
 
 	userType := cfg.Type("user.type").(Enum)
@@ -132,7 +139,7 @@ func TestParseYAMLTypesAndReferences(t *testing.T) {
 	assertSameNode(t, admin, userType.Items()[0])
 	assertSameNode(t, admin.Parent(), userType)
 	assertEqual(t, admin.Icon(), "🤠")
-	assertSameNode(t, lookupNode(t, cfg, "order.valid_for_user_type").Type().Target, userType)
+	assertSameNode(t, lookupNode(t, cfg, "order.valid_for_user_type").Type().Enum, userType)
 
 	assertEqual(t, lookupNode(t, cfg, "user.orders").Query(), "from(orders) where(user={{id}}) order(ts)")
 	assertEqual(t, lookupNode(t, cfg, "user.recent_orders").Query(), "where(user={{id}}) order(ts)")
@@ -311,13 +318,13 @@ models:
 	require(t, note.Source() == nil, "a model without source must not select an arbitrary provider")
 	assertEqual(t, len(cfg.Sources()), 0)
 	assertEqual[Source](t, cfg.DefaultSource(), nil)
-	assertEqual(t, lookupNode(t, cfg, "note.body").Type().Expr, "string(255)")
+	assertEqual(t, lookupNode(t, cfg, "note.body").Type().String(), "string(255)")
 	assertEqual(t, lookupNode(t, cfg, "note.body").Type().Length, 255)
-	assertSameNode(t, lookupNode(t, cfg, "note.owner").Type().Target, cfg.Lookup("person"))
-	assertEqual(t, lookupNode(t, cfg, "note.owner").Type().Primitive.Name(), TypeID)
-	assertSameNode(t, lookupNode(t, cfg, "note.peers").Type().Target, note)
-	assertSameNode(t, lookupNode(t, cfg, "person.last_note").Type().Target, note)
-	assertEqual(t, lookupNode(t, cfg, "person.last_note").Type().Primitive.Name(), TypeID)
+	assertSameNode(t, lookupNode(t, cfg, "note.owner").Type().Model, cfg.Lookup("person"))
+	assertSameNode(t, lookupNode(t, cfg, "note.owner").Type().Primitive, nil)
+	assertSameNode(t, lookupNode(t, cfg, "note.peers").Type().Model, note)
+	assertSameNode(t, lookupNode(t, cfg, "person.last_note").Type().Model, note)
+	assertSameNode(t, lookupNode(t, cfg, "person.last_note").Type().Primitive, nil)
 	assertNames(t, lookupNode(t, cfg, "person").Attrs(), "last_note", "id")
 	assertEqual(t, cfg.Model("summary").SetName(), "summary")
 	assertEqual(t, lookupNode(t, cfg, "summary.id").Type().PrimitiveTypeName(), TypeID)
@@ -397,16 +404,16 @@ enums:
 	assertEqual(t, status.Items()[0].ID(), uint64(1))
 	assertEqual(t, status.Items()[1].ID(), uint64(10))
 	assertSameNode(t, cfg.EnumItem("status.done"), status.Items()[1])
-	assertSameNode(t, cfg.Attr("order.status").Type().Target, status)
+	assertSameNode(t, cfg.Attr("order.status").Type().Enum, status)
 	history := cfg.Attr("order.history").Type()
-	assertSameNode(t, history.Target, status)
+	assertSameNode(t, history.Enum, status)
 	assertEqual(t, history.Collection, true)
 
 	accountType := cfg.Enum("user.type")
 	assertNode(t, accountType, KindEnum, "type", "user.type")
 	assertSameNode(t, accountType.Parent(), cfg.Model("user"))
 	assertSameNode(t, cfg.Lookup("user.type"), accountType)
-	assertSameNode(t, cfg.Attr("order.valid_for").Type().Target, accountType)
+	assertSameNode(t, cfg.Attr("order.valid_for").Type().Enum, accountType)
 	assertSameNode(t, cfg.EnumItem("user.type.admin"), accountType.Items()[0])
 	assertEqual(t, accountType.Title(), "Account types")
 	assertEqual(t, accountType.Description(), "Account categories")
@@ -414,11 +421,11 @@ enums:
 	assertEqual(t, accountType.Options().GetStr("list"), "compact")
 	typeAttr := cfg.Attr("user.type")
 	assertNode(t, typeAttr, KindAttr, "type", "user.type")
-	assertSameNode(t, typeAttr.Type().Target, accountType)
+	assertSameNode(t, typeAttr.Type().Enum, accountType)
 	assertEqual(t, typeAttr.Title(), "Current type")
 	permissions := cfg.Attr("user.permissions").Type()
-	assertEqual(t, permissions.Expr, "user.permissions[]")
-	assertSameNode(t, permissions.Target, cfg.Enum("user.permissions"))
+	assertEqual(t, permissions.String(), "user.permissions[]")
+	assertSameNode(t, permissions.Enum, cfg.Enum("user.permissions"))
 	metadataNodes(t, cfg)
 }
 

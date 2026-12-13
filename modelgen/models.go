@@ -192,14 +192,14 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 		info := attr.Type()
 		switch {
 		case info.Set:
-			if info.Target.Kind() != meta.KindModel {
-				return fmt.Errorf("%s: the Go runtime requires a model as the target of %s", attr.Path(), info.Expr)
+			if !info.IsModel() {
+				return fmt.Errorf("%s: the Go runtime requires a model as the target of %s", attr.Path(), info)
 			}
 			getter := methodMember(name, method, attr.Path(), func(f *sourceFile) string {
 				set := f.qualify(runtimeImport, "Set")
 				call := f.qualify(runtimeImport, "AttrSet")
 				obj := f.localName(receiver)
-				typ := g.names[info.Target.Path()]
+				typ := g.names[info.Model.Path()]
 				return fmt.Sprintf("func (%s *%s) %s() *%s[%s] { return %s[%s](%s, %q) }", obj, name, method, set, typ, call, typ, obj, attr.Name())
 			})
 			getter.moveToGroup = true
@@ -262,10 +262,10 @@ func accessorGroup(receiver string, members []member, setter bool) func(*declara
 
 func (g *generator) attrType(file *sourceFile, info meta.TypeInfo) string {
 	var typ string
-	if info.Target != nil && info.Target.Kind() == meta.KindEnum {
+	if info.IsEnum() {
 		typ = file.qualify(runtimeImport, "EnumItem")
-	} else if info.IsReference() {
-		typ = "*" + g.names[info.Target.Path()]
+	} else if info.IsModel() {
+		typ = "*" + g.names[info.Model.Path()]
 	} else {
 		switch info.PrimitiveTypeName() {
 		case meta.TypeID:

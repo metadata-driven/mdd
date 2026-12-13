@@ -49,7 +49,7 @@ func (o *object) NewAttrSet(name string) *ObjectSet {
 
 func (ctx *Context) newAttrSet(owner *object, name string) *ObjectSet {
 	attr := ctx.setAttribute(owner, name)
-	set := ctx.NewSet(attr.Type().Target.Path())
+	set := ctx.NewSet(attr.Type().Node.Path())
 	set.applyAttrQuery(attr, owner.self)
 	return set
 }
@@ -75,7 +75,7 @@ func (ctx *Context) setAttribute(owner *object, name string) *metaAttribute {
 }
 
 func (s *ObjectSet) applyAttrQuery(attr *metaAttribute, owner any) {
-	if attr.Type().Target.Path() != s.tab.Model.Path() {
+	if attr.Type().Node.Path() != s.tab.Model.Path() {
 		panic("mdd: set attribute " + attr.Path() + " does not match model " + s.tab.Model.Path())
 	}
 	s.query = s.ctx.schema.parseQuery(attr.Query(), s.tab.Table.Name, owner)

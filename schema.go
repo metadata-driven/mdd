@@ -145,12 +145,12 @@ func (s *schema) resolveQueryField(root *metaTable, query *driver.Query, name st
 		}
 		alias := name[:end]
 		info := attr.Type()
-		if info.Collection || info.Set || info.Target == nil || info.Target.Kind() != meta.KindModel {
+		if info.Collection || info.Set || !info.IsModel() {
 			panic(fmt.Errorf("mdd: query path %s.%s is not a single model reference", root.Name, alias))
 		}
-		target := s.tables[info.Target.Path()]
+		target := s.tables[info.Model.Path()]
 		if target == nil || target.Table == nil || target.Database == nil {
-			panic(fmt.Errorf("mdd: query reference %s has no storage table", info.Target.Path()))
+			panic(fmt.Errorf("mdd: query reference %s has no storage table", info.Model.Path()))
 		}
 		if target.Database != root.Database {
 			panic(fmt.Errorf("mdd: query path %s.%s joins different databases", root.Name, alias))
@@ -266,7 +266,7 @@ func castQueryValues(attr *metaAttribute, values []any) []any {
 	var enum meta.Enum
 	if attr != nil {
 		typ = attr.column.Type
-		enum = attr.Enum()
+		enum = attr.Type().Enum
 	}
 	result := make([]any, len(values))
 	for i, value := range values {
@@ -286,7 +286,7 @@ func castQueryValues(attr *metaAttribute, values []any) []any {
 func enumQueryValue(attr *metaAttribute, enum meta.Enum, value any) any {
 	switch v := value.(type) {
 	case EnumItem:
-		return attr.enumValueID(v)
+		return attr.enumValueID(enum, v)
 	case string:
 		if item := enum.Item(v); item != nil {
 			return item.ID()
@@ -296,10 +296,7 @@ func enumQueryValue(attr *metaAttribute, enum meta.Enum, value any) any {
 }
 
 func collectionElementType(info meta.TypeInfo) driver.DataType {
-	if info.IsReference() {
-		return driver.TypeID
-	}
-	switch info.PrimitiveTypeName() {
+	switch info.StorageType() {
 	case meta.TypeID:
 		return driver.TypeID
 	case meta.TypeBool:
@@ -315,14 +312,14 @@ func collectionElementType(info meta.TypeInfo) driver.DataType {
 	case meta.TypeBinary:
 		return driver.TypeBinary
 	default:
-		panic(fmt.Errorf("mdd: unsupported collection type %s", info.Expr))
+		panic(fmt.Errorf("mdd: unsupported collection type %s", info))
 	}
 }
 
 func castCollectionQueryValues(attr *metaAttribute, values []any) []any {
 	info := attr.Type()
 	typ := collectionElementType(info)
-	enum := attr.Enum()
+	enum := info.Enum
 	items := make([]any, len(values))
 	for i, value := range values {
 		if enum != nil {
@@ -379,7 +376,7 @@ type metaAttribute struct {
 
 func (table *metaTable) hasAttr(name string, typ driver.DataType) bool {
 	attr := table.Attrs[name]
-	return attr != nil && attr.column != nil && attr.column.Type == typ //&& !attr.Type().IsReference()
+	return attr != nil && attr.column != nil && attr.column.Type == typ
 }
 
 func (a *metaAttribute) storageTable() *metaTable {
@@ -389,11 +386,10 @@ func (a *metaAttribute) storageTable() *metaTable {
 	return a.table
 }
 
-func (a *metaAttribute) enumValueID(value any) any {
+func (a *metaAttribute) enumValueID(enum meta.Enum, value any) any {
 	if nilModel(value) {
 		return nil
 	}
-	enum := a.Enum()
 	if item, ok := value.(EnumItem); ok && item.Kind() == meta.KindEnumItem && item.Parent() == enum {
 		id := item.ID()
 		if enum.ItemByID(id) == item {
@@ -505,14 +501,9 @@ func column(attr meta.Attribute) (*driver.Column, error) {
 		col.Type = driver.TypeJSON
 		return col, nil
 	}
-	if info.Target != nil && info.Target.Kind() == meta.KindEnum {
-		col.Type = driver.TypeID
-		return col, nil
-	}
-	if info.Primitive == nil {
+	switch info.StorageType() {
+	case "":
 		return nil, fmt.Errorf("schema: %s has no storage type", attr.Path())
-	}
-	switch info.PrimitiveTypeName() {
 	case meta.TypeID:
 		col.Type = driver.TypeID
 	case meta.TypeBool:
@@ -536,7 +527,7 @@ func column(attr meta.Attribute) (*driver.Column, error) {
 	case meta.TypeJSON:
 		col.Type = driver.TypeJSON
 	default:
-		return nil, fmt.Errorf("schema: %s has unsupported type %q", attr.Path(), info.Expr)
+		return nil, fmt.Errorf("schema: %s has unsupported type %q", attr.Path(), info)
 	}
 	return col, nil
 }
@@ -723,7 +714,7 @@ func (s *schema) itemValue(attr meta.Attribute, v any) (any, error) {
 			if err != nil {
 				return nil, fmt.Errorf("schema: %s: %w", attr.Path(), err)
 			}
-			if info.IsPrimitive() && info.PrimitiveTypeName() == meta.TypeBinary && value != nil {
+			if info.PrimitiveTypeName() == meta.TypeBinary && value != nil {
 				if text, ok := value.(string); ok {
 					value = []byte(text)
 				}
@@ -740,20 +731,20 @@ func (s *schema) itemValue(attr meta.Attribute, v any) (any, error) {
 }
 
 func (s *schema) itemScalarValue(info meta.TypeInfo, v any) (any, error) {
-	if v == nil || info.Target == nil {
+	if v == nil {
 		return v, nil
 	}
-	switch info.Target.Kind() {
-	case meta.KindEnum:
+	switch {
+	case info.IsEnum():
 		name, ok := v.(string)
 		if !ok {
 			return nil, fmt.Errorf("invalid enum value %v", v)
 		}
-		if item := info.Target.(meta.Enum).Item(name); item != nil {
+		if item := info.Enum.Item(name); item != nil {
 			return item.ID(), nil
 		}
 		return nil, fmt.Errorf("unknown enum value %q", name)
-	case meta.KindModel:
+	case info.IsModel():
 		if name, ok := v.(string); ok {
 			if id, exists := s.itemIDs[name]; exists {
 				return id, nil
