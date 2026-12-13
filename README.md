@@ -23,6 +23,7 @@ The Go framework lets developers express business logic in terms of models and s
 - [Scheduled work](#scheduled-work)
 - [Storage](#storage)
 - [Further reading](#further-reading)
+- [License](#license)
 
 ## Get started
 
@@ -511,3 +512,7 @@ Choose a source using its connection string in metadata. Driver capabilities and
 - [Go runtime reference](docs/runtime.md) and [local metadata format reference](docs/metadata-format.md)
 - [Example application and integration tests](tests/)
 - [Go package documentation](https://pkg.go.dev/github.com/metadata-driven/mdd)
+
+## License
+
+MDD for Go is licensed under the [MIT License](LICENSE).
