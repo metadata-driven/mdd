@@ -869,7 +869,8 @@ Both typed and dynamic setters keep changes in memory. Reads on the same
 object see them. Queries select stored rows, so unsaved objects do not appear
 in a result set and filters use stored values. Lookup templates see the
 owner's current field values. A new object has `IsNew() == true`, ID zero and
-an empty UID. A lookup that reads its owner's missing ID fails with HTTP 422.
+an empty UID. Lookup templates see the same ID. For a new owner,
+`where(id != {{id}})` evaluates to `where(id != 0)`.
 
 Read-only executions never flush writes or run `OnNew`, `OnDelete`, `OnCommit`
 or `OnAfterCommit`. They roll back open read transactions on exit. Deleting

@@ -66,7 +66,6 @@ type object struct {
 	loaded   bool
 	deleted  bool
 	deleting bool
-	inLookup bool
 }
 
 var _ Object = (*object)(nil)
@@ -151,17 +150,13 @@ func (o *object) MDDContext() *Context {
 	return o.ctx
 }
 
+// ID returns zero for a new object in a read-only context.
+// In a writable context it assigns an ID on first use.
 func (o *object) ID() uint64 {
 	if o == nil {
 		return 0
 	}
-	if o.id == 0 && o.ctx != nil && !o.deleted {
-		if o.ctx.readOnly {
-			if o.inLookup {
-				panic(NewHTTPError(http.StatusUnprocessableEntity, "This lookup requires a saved record."))
-			}
-			return 0
-		}
+	if o.id == 0 && o.ctx != nil && !o.ctx.readOnly && !o.deleted {
 		o.ctx.txGet(o.tab, o)
 	}
 	return o.id
