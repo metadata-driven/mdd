@@ -28,7 +28,9 @@ The Go parser fixture is [`meta/testdata/config.yaml`](../meta/testdata/config.y
 ## Document structure
 
 ```yaml
-version: 1.0
+mdd: 1.0
+revision: 1.0.0
+
 name: test-app
 title: My Test App
 description: Comprehensive metadata configuration example
@@ -43,7 +45,8 @@ sources: []
 
 | Field | Meaning |
 | --- | --- |
-| `version` | Optional version of the metadata format. |
+| `mdd` | Optional MDD format version. Defaults to the parser's current format version. |
+| `revision` | Optional configuration revision. Defaults to `1.0.0`. |
 | `name` | Optional stable application name. Defaults to `project`. |
 | `title` | Optional application display title. |
 | `description` | Optional application description. |
@@ -60,10 +63,40 @@ attributes, enums, enum values, indexes, and predefined items is preserved and
 may be used by editors and generators. For an item without an explicit `id`,
 this order also determines its effective ID.
 
-The Go parser defaults to format version `1.0` and accepts any `1.x` version.
-The value may be an unquoted scalar or a quoted string in `major.minor` form.
-`Config.Version()` returns the effective version as a string, preserving values
-such as `"1.10"` exactly.
+### Format and configuration revision
+
+`Config.FormatVersion()` returns the effective `mdd` string in `major.minor`
+form. The Go parser defaults to `1.0` and accepts any `1.x` format.
+Both `mdd: 1.10` and `mdd: "1.10"` preserve the trailing zero.
+
+`Config.Revision()` returns a `meta.Revision` in `major.schema.minor` form.
+It defaults to `1.0.0`. Authors may use `0.x.x` during development.
+Use `meta.ParseRevision(s)` to parse a revision outside a YAML document.
+For a configuration with `revision: 2.15.37`, the accessors return the
+following values.
+
+```go
+rev := config.Revision()
+rev.Major()  // 2 (uint64), selected by the author
+rev.Schema() // "2.15", the storage schema across all sources
+rev.String() // "2.15.37", the full configuration revision
+
+major, schema, minor := rev.Parts() // 2, 15, 37 (uint64)
+```
+
+When saving changes, use the first applicable method and write the result
+of `String()` to the root `revision` field. Each method returns a new value.
+
+| Change | Method | Result from `2.15.37` |
+| --- | --- | --- |
+| Author requests a new major release | `rev.NextMajor()` | `3.0.0` |
+| Schema changes, including changes to columns, types or indexes | `rev.NextSchema()` | `2.16.0` |
+| Other metadata changes, such as titles or icons | `rev.NextMinor()` | `2.15.38` |
+
+Reading the file, reformatting YAML and editing application records leave
+the revision unchanged.
+
+### Application variables
 
 `Config.Vars()` returns the top-level `vars` mapping as a `js.Object`, or `nil`
 if `vars` is omitted or `null`. Values may be scalars, sequences, or nested

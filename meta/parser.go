@@ -2,17 +2,17 @@ package meta
 
 import (
 	"fmt"
-	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/goldic/js"
 	"gopkg.in/yaml.v2"
 )
 
-// CurrentVersion is the metadata format version used when version is omitted.
-const CurrentVersion = "1.0"
+// CurrentFormatVersion is the MDD format used when the document omits mdd.
+const CurrentFormatVersion = "1.0"
 
-var currentMajorVersion, _ = parseVersion(CurrentVersion)
+var currentMajorVersion = formatMajor(CurrentFormatVersion)
 
 // ParseYAML validates the document, including Go field names in each binding
 // scope, and warms all metadata accessors.
@@ -32,18 +32,18 @@ func ParseYAML(data []byte) (config Config, err error) {
 		return nil, fmt.Errorf("parse metadata YAML: %w", err)
 	}
 	raw := stringMap(value, "root")
-	version, err := normalizeVersion(raw, data)
+	if raw.Has("version") {
+		return nil, fmt.Errorf("root.version is unsupported (rename it to mdd)")
+	}
+	revision, err := parseHeader(raw, data)
 	if err != nil {
 		return nil, fmt.Errorf("parse metadata YAML: %w", err)
-	}
-	if major, _ := parseVersion(version); major != currentMajorVersion {
-		panic(fmt.Errorf("unsupported metadata version %v: this parser supports %d.x", version, currentMajorVersion))
 	}
 	if raw.Has("project") {
 		return nil, fmt.Errorf("root.project is unsupported (move its fields to the document root)")
 	}
 
-	config = newRootNode(raw)
+	config = newRootNode(raw, revision)
 	return
 }
 
@@ -162,35 +162,40 @@ func stringList(value any, location string) []string {
 	return result
 }
 
-func normalizeVersion(raw js.Object, orgYAML []byte) (version string, err error) {
-	if !raw.Has("version") {
-		raw.Set("version", CurrentVersion)
-	}
-	if _, ok := raw.Get("version").Any().(string); !ok { // is not string get raw version
-		var obj struct {
-			RawVersion string `yaml:"version"`
+func parseHeader(raw js.Object, data []byte) (Revision, error) {
+	if !raw.Has("mdd") {
+		raw["mdd"] = CurrentFormatVersion
+	} else if _, ok := raw["mdd"].(string); !ok {
+		// Read numeric scalars as text so that 1.10 and 1.1 stay distinct.
+		var header struct {
+			MDD string `yaml:"mdd"`
 		}
-		if err = yaml.Unmarshal(orgYAML, &obj); err != nil { // not strict Unmarshal
-			return "", err
+		if err := yaml.Unmarshal(data, &header); err != nil {
+			return Revision{}, err
 		}
-		raw.Set("version", obj.RawVersion)
+		raw["mdd"] = header.MDD
 	}
-	version = strings.TrimSpace(raw.GetStr("version"))
-	if !strings.ContainsRune(version, '.') {
-		version += ".0"
+	version := raw.GetStr("mdd")
+	if formatMajor(version) != currentMajorVersion {
+		return Revision{}, fmt.Errorf("unsupported MDD format %s: this parser supports %d.x", version, currentMajorVersion)
 	}
-	raw.Set("version", version) // set normalized version
-	return
+
+	if !raw.Has("revision") {
+		raw["revision"] = "1.0.0"
+	}
+	revision, err := ParseRevision(scalarString(raw["revision"], "root.revision"))
+	if err != nil {
+		return Revision{}, fmt.Errorf("root.revision: %w", err)
+	}
+	return revision, nil
 }
 
-var versionPattern = regexp.MustCompile(`^([0-9]+)\.([0-9]+)$`)
-
-func parseVersion(version string) (major, minor int) {
-	parts := versionPattern.FindStringSubmatch(version)
-	if parts == nil {
-		panic(fmt.Errorf("metadata version must be in major.minor format"))
+func formatMajor(value string) uint64 {
+	left, right, _ := strings.Cut(value, ".")
+	major, majorErr := strconv.ParseUint(left, 10, 64)
+	_, minorErr := strconv.ParseUint(right, 10, 64)
+	if majorErr != nil || minorErr != nil {
+		panic(fmt.Errorf("root.mdd must be in major.minor format"))
 	}
-	major = js.ToInt(strings.TrimLeft(parts[1], "0"))
-	minor = js.ToInt(strings.TrimLeft(parts[2], "0"))
-	return
+	return major
 }

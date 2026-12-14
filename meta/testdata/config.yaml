@@ -1,4 +1,6 @@
-version: 1.0
+mdd: 1.0
+revision: 1.0.0
+
 name: test-app
 title: My Test App
 description: Comprehensive metadata configuration example

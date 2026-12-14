@@ -17,8 +17,10 @@ type Config interface {
 	// DefaultSource returns the first declared source, or nil if none is declared.
 	DefaultSource() Source
 
-	// Version returns the metadata format version, defaulting to CurrentVersion.
-	Version() string
+	// FormatVersion returns the effective MDD format version.
+	FormatVersion() string
+	// Revision returns the configuration revision, defaulting to 1.0.0.
+	Revision() Revision
 	// Vars returns application-defined variables, or nil if vars is omitted or null.
 	Vars() js.Object
 

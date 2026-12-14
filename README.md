@@ -63,6 +63,9 @@ The files in `models/` use `package models`; `main.go` imports that package. The
 **`models/meta.yaml`** — declare the application model:
 
 ```yaml
+mdd: 1.0
+revision: 1.0.0
+
 name: shop
 
 sources:
