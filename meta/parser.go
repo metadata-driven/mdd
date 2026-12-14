@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/goldic/js"
-	"github.com/goldic/try"
 	"gopkg.in/yaml.v2"
 )
 
@@ -18,7 +17,16 @@ var currentMajorVersion, _ = parseVersion(CurrentVersion)
 // ParseYAML validates the document, including Go field names in each binding
 // scope, and warms all metadata accessors.
 func ParseYAML(data []byte) (config Config, err error) {
-	defer try.Catch(&err)
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else {
+				err = fmt.Errorf("%v", r)
+			}
+		}
+	}()
+
 	var value any
 	if err = yaml.UnmarshalStrict(data, &value); err != nil {
 		return nil, fmt.Errorf("parse metadata YAML: %w", err)

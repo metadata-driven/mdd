@@ -6,8 +6,6 @@ github.com/goldic/fsys v0.3.1-0.20261204124250-ad0fbe5f09f9 h1:ihgbbwFXazsAmoOiD
 github.com/goldic/fsys v0.3.1-0.20261204124250-ad0fbe5f09f9/go.mod h1:yLVuhGbOE/sAPO5gd6Rpf8fTBuZE+Mz426MIcoGBPo8=
 github.com/goldic/js v0.2.0 h1:RLkOCGV32f+/RFQ80OWf4NfRvnBx65an2quqWTWSehk=
 github.com/goldic/js v0.2.0/go.mod h1:vK8FJ+iwOsSVlFA9VsWAlW7euyEIbi9mrKrrIt5qvfQ=
-github.com/goldic/try v0.1.0 h1:UR4/CjrsJSOJam2SnMzeCRIrCHMP6xMcVA3DlDlioE8=
-github.com/goldic/try v0.1.0/go.mod h1:DBWIS0RC/rKcUSl2BeWv0ARKd3xvW83ZRRlrYUKNc4g=
 github.com/goldic/xtpl v0.0.0-20261204131050-0ab4904e6357 h1:m51lnHgq2Y66pMxLOegyqnBeJScsbFq8bHDW1+CPtCU=
 github.com/goldic/xtpl v0.0.0-20261204131050-0ab4904e6357/go.mod h1:3lew+XsFwKjXfKg7UqR+B6byoaDK3pXsvrijgwf7GiU=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405 h1:yhCVgyC4o1eVCa2tZl7eS0r+SDo693bJlVdllGtEeKM=
