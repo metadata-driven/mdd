@@ -1,3 +1,7 @@
+// MDD (Metadata-Driven Development) bindings for meta.yaml.
+// modelgen updates declarations marked with mdd:generated.
+// https://github.com/metadata-driven/mdd
+
 package tests
 
 import (

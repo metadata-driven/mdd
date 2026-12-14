@@ -12,6 +12,12 @@ import (
 
 const metaImport = runtimeImport + "/meta"
 
+const metadataHeader = `// MDD (Metadata-Driven Development) bindings for meta.yaml.
+// modelgen updates declarations marked with mdd:generated.
+// https://github.com/metadata-driven/mdd
+
+`
+
 func (g *generator) metadata(cfg meta.Config) error {
 	file, err := g.pkg.file("meta.go")
 	if err != nil {
@@ -65,6 +71,9 @@ func (g *generator) metadata(cfg meta.Config) error {
 		if err := g.group(file, token.VAR, nil, m); err != nil {
 			return err
 		}
+	}
+	if file.original == nil && len(file.edits) > 0 {
+		file.edits = append(file.edits, edit{text: metadataHeader})
 	}
 	return nil
 }

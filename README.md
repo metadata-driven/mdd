@@ -148,6 +148,10 @@ amount.
 **`models/meta.go`** — load the YAML once, before model registration:
 
 ```go
+// MDD (Metadata-Driven Development) bindings for meta.yaml.
+// modelgen updates declarations marked with mdd:generated.
+// https://github.com/metadata-driven/mdd
+
 package models
 
 import (
