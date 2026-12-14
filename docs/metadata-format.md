@@ -32,7 +32,7 @@ The Go parser fixture is [`meta/testdata/config.yaml`](../meta/testdata/config.y
 # Application models, data structures, storage and presentation.
 # https://github.com/metadata-driven/spec
 mdd: 1.0
-revision: 1.0.0
+revision: 1.1.0
 
 name: test-app
 title: My Test App
@@ -607,7 +607,7 @@ models:
     attrs:
       - name: display_name
         previous_name: nickname
-        type: string
+        type: string(50)
 ```
 
 Renames apply within each storage source. Queries and references use the

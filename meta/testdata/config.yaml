@@ -2,7 +2,7 @@
 # Application models, data structures, storage and presentation.
 # https://github.com/metadata-driven/spec
 mdd: 1.0
-revision: 1.0.0
+revision: 1.1.0
 
 name: test-app
 title: My Test App
@@ -71,7 +71,7 @@ models:
           - name: display_name
             previous_name: nickname
             title: Display name
-            type: string
+            type: string(50)
 
           - name: birthday
             title: Birthday

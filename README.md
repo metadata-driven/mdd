@@ -67,7 +67,7 @@ The files in `models/` use `package models`; `main.go` imports that package. The
 # Application models, data structures, storage and presentation.
 # https://github.com/metadata-driven/spec
 mdd: 1.0
-revision: 1.0.0
+revision: 1.1.0
 
 name: shop
 
@@ -97,7 +97,7 @@ models:
         index: unique
 
       - name: name
-        type: string
+        type: string(50)
 
       - name: type
         title: User type

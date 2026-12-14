@@ -83,7 +83,7 @@ func TestParseYAMLTypesAndReferences(t *testing.T) {
 		length, precision, scale   int
 	}{
 		{path: "user.login", expression: "string(25)", target: "types.string", length: 25},
-		{path: "user.display_name", expression: "string", target: "types.string"},
+		{path: "user.display_name", expression: "string(50)", target: "types.string", length: 50},
 		{path: "user.birthday", expression: "datetime", target: "types.datetime"},
 		{path: "user.manager", expression: "user", target: "user", reference: true},
 		{path: "user.best_friends", expression: "user[]", target: "user", collection: true, reference: true},
