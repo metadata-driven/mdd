@@ -63,6 +63,9 @@ The files in `models/` use `package models`; `main.go` imports that package. The
 **`models/meta.yaml`** — declare the application model:
 
 ```yaml
+# MDD (Metadata-Driven Development) configuration
+# Application models, data structures, storage and presentation.
+# https://github.com/metadata-driven/spec
 mdd: 1.0
 revision: 1.0.0
 

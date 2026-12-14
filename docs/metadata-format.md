@@ -28,6 +28,9 @@ The Go parser fixture is [`meta/testdata/config.yaml`](../meta/testdata/config.y
 ## Document structure
 
 ```yaml
+# MDD (Metadata-Driven Development) configuration
+# Application models, data structures, storage and presentation.
+# https://github.com/metadata-driven/spec
 mdd: 1.0
 revision: 1.0.0
 
