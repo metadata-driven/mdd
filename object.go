@@ -33,6 +33,9 @@ type Object interface {
 	Attrs() []*Attribute
 	// Get reads an attribute, resolving model and enum references to their values.
 	Get(attr string) any
+	// Changed returns the value before the first change in this transaction,
+	// resolving references like Get. It returns nil, false for unchanged fields.
+	Changed(name string) (old any, changed bool)
 	Set(attr string, v any)
 	NewAttrSet(name string) *ObjectSet
 	Delete()
@@ -62,6 +65,7 @@ type object struct {
 	id       uint64
 	data     driver.DataObject
 	changes  driver.DataObject
+	original driver.DataObject
 	isNew    bool
 	loaded   bool
 	deleted  bool
@@ -101,6 +105,7 @@ func (o *object) setID(id uint64) {
 func (o *object) clearCache() {
 	clear(o.data)
 	clear(o.changes)
+	o.original = nil
 	o.loaded = false
 	o.deleted = false
 }
@@ -138,10 +143,12 @@ func (o *object) onCommit() {
 
 // takeChanges merges non-file values into the cache and returns the fields to write.
 func (o *object) takeChanges() driver.DataObject {
+	o.rememberOriginals()
 	changes := o.changes
 	o.changes = nil
 	for name, value := range changes {
 		if o.tab.Attrs[name].Type().IsFile() {
+			delete(o.data, name)
 			if literal, ok := value.(string); ok {
 				changes[name] = driver.NewFile(literal)
 			}
@@ -455,8 +462,7 @@ func (o *object) getValue(attr string) (any, *metaAttribute, *Context) {
 		if o.ctx.readOnly {
 			return value, metaAttr, o.ctx
 		}
-	}
-	if value, ok := o.data[attr]; ok {
+	} else if value, ok := o.data[attr]; ok {
 		return value, metaAttr, o.ctx
 	}
 	if o.id == 0 {
@@ -550,7 +556,6 @@ func (o *object) Set(attr string, v any) {
 		o.changes = make(driver.DataObject)
 	}
 	o.changes[attr] = value
-	delete(o.data, attr)
 }
 
 func (o *object) castValue(attr *metaAttribute, value any) any {

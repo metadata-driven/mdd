@@ -645,6 +645,53 @@ if user.IsNew() {
 }
 ```
 
+### Tracking attribute changes
+
+`obj.Changed(name)` and `attr.Changed()` return `(old any, changed bool)`.
+They compare the current value with the value before the first assignment
+in the transaction, including across intermediate writes. Changing a score
+from 10 to 20 and then to 30 returns `10, true`. Restoring 10 returns
+`nil, false`. An untouched field, the ID and a computed set also return
+`nil, false`.
+
+`obj.Changed(name)` resolves references like `obj.Get(name)`. For example,
+the [sample user model](../tests/user.go) can save the previous enum item
+in the same transaction.
+
+```go
+func (u *User) OnCommit() {
+    if old, changed := u.Changed("type"); changed && !u.IsNew() {
+        u.Set("previous_type", old)
+    }
+}
+```
+
+`attr.Changed()` returns stored values like `attr.Value()`, including IDs
+for references. This hook logs selected fields after a successful commit.
+
+```go
+func (u *User) OnAfterCommit() {
+    for _, name := range []string{"login", "name", "type"} {
+        attr := u.Attr(name)
+        if old, changed := attr.Changed(); changed {
+            u.Context().Log("user field changed", "field", name, "old", old, "new", attr.Value())
+        }
+    }
+}
+```
+
+New objects start with a nil original value for every field, including
+fields initialized by metadata defaults. Use `IsNew()` to exclude initial
+values. Tracking ends when the object is deleted or when `Commit` or
+`Rollback` finishes. Direct driver writes bypass tracking.
+
+Before overwriting an existing value, MDD can read its row to capture the
+original. Replacing a file keeps its previous contents in memory until the
+transaction ends. Calling `Changed` on a pending file reads its input and
+keeps it available for the write.
+
+### Initial values and timestamps
+
 `Add()` applies [attribute defaults](metadata-format.md#initial-attribute-values)
 in memory in both writable and read-only contexts. For example, with
 `default_value: usd` on `order.currency`, the first call to `Currency()`
@@ -670,6 +717,8 @@ attribute named `updated` is set to the current time before `OnCommit` for each
 new or changed object, including models without event handlers. Other types and
 collections named `created` or `updated` are not filled automatically. Both
 timestamps participate in the transaction and are discarded on rollback.
+
+### Lifecycle hooks
 
 Application context types can optionally define `OnInit()` and `OnCommit()`.
 `OnInit` runs once after the context is initialized and before the `Execute`

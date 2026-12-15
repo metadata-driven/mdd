@@ -37,6 +37,15 @@ func (a *Attribute) Value() any {
 	return value
 }
 
+// Changed returns the original stored value if it differs from the current
+// value in this transaction. Like Value, it returns IDs for references.
+func (a *Attribute) Changed() (old any, changed bool) {
+	if a == nil {
+		return nil, false
+	}
+	return a.owner.changedValue(a.meta.Name())
+}
+
 // SetValue updates a stored attribute with the same rules as Object.Set.
 func (a *Attribute) SetValue(value any) {
 	a.owner.modelObject().Set(a.meta.Name(), value)

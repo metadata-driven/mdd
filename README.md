@@ -461,9 +461,16 @@ func (u *User) OnDelete() {
 }
 
 func (u *User) OnAfterCommit() {
-	u.Context().Log("committed user", "user_id", u.ID())
+	if old, changed := u.Changed("login"); changed {
+		u.Context().Log("login changed", "user_id", u.ID(), "old", old, "new", u.Login())
+	}
 }
 ```
+
+`Changed` compares the current value with the value before the first assignment
+in this transaction. It works in `OnCommit` and `OnAfterCommit`, even across
+multiple writes. Use [`attr.Changed()`](docs/runtime.md#tracking-attribute-changes)
+when iterating over `u.Attrs()`.
 
 Model `datetime` attributes named `created` and `updated` are filled automatically: an empty `created` before the initial write, and `updated` for new or changed objects before `OnCommit`. See the [lifecycle reference](docs/runtime.md) and [`tests/events_test.go`](tests/events_test.go) for details and examples.
 

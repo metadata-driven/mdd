@@ -186,7 +186,7 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 		}
 		method := binding.GoName(attr.Name())
 		switch method {
-		case "Object", "MDDContext", "Attr", "Attrs", "NewAttrSet", "Set", "IsPredefined":
+		case "Object", "MDDContext", "Attr", "Attrs", "NewAttrSet", "Set", "Changed", "IsPredefined":
 			return fmt.Errorf("%s: accessor %s conflicts with the embedded mdd.Object API", attr.Path(), method)
 		}
 		info := attr.Type()

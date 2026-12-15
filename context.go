@@ -198,7 +198,12 @@ func (ctx *Context) txGet(tab *metaTable, obj *object) driver.DataObject {
 	if newObject {
 		return nil
 	}
-	row, err := ctx.transaction(tab.Database).Get(tab.Table.Name, obj.id)
+	return ctx.readRow(tab, obj.id)
+}
+
+// readRow reads storage without flushing pending writes.
+func (ctx *Context) readRow(tab *metaTable, id uint64) driver.DataObject {
+	row, err := ctx.transaction(tab.Database).Get(tab.Table.Name, id)
 	if errors.Is(err, driver.ErrNotFound) {
 		return nil
 	}
@@ -358,6 +363,11 @@ func (ctx *Context) clearTxs() {
 	ctx.transientObjects = nil
 	clear(ctx.commitWritten)
 	for _, obj := range ctx.commitQueue {
+		// A failed first write can leave the object without an ID and
+		// outside both the object cache and the pending slot.
+		if obj.id == 0 {
+			obj.clearCache()
+		}
 		obj.isNew = false
 	}
 	clear(ctx.commitQueue)
