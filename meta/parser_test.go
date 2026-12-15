@@ -372,8 +372,8 @@ models:
       - name: example
         data:
           status: done
-          history: [status.created, done]
-          valid_for: user.type.admin
+          history: [created, done]
+          valid_for: admin
 
   - name: user
     enums:

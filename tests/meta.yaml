@@ -2,7 +2,7 @@
 # Application models, data structures, storage and presentation.
 # https://github.com/metadata-driven/spec
 mdd: 1.0
-revision: 1.1.0
+revision: 1.1.1
 
 name: shop-example
 title: Shop Example
@@ -63,6 +63,7 @@ models:
 
       - name: active
         type: bool
+        default_value: true
 
       - name: login
         type: string(25)
@@ -106,6 +107,7 @@ models:
 
       - name: type
         type: user.type
+        default_value: user
         index: regular
 
       - name: previous_type
@@ -169,6 +171,7 @@ models:
 
       - name: status
         type: enum
+        default_value: draft
         items:
           - name: draft
             title: Draft
@@ -181,6 +184,7 @@ models:
             icon: ❌
       - name: currency
         type: currency
+        default_value: usd
 
       - name: amount
         type: number(12,2)

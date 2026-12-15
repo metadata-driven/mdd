@@ -21,7 +21,6 @@ type schema struct {
 	databases      []*driver.Database
 	databaseByName map[string]*driver.Database
 	items          []schemaItem
-	itemIDs        map[string]uint64
 	tables         map[string]*metaTable
 	tablesBySet    map[[2]string]*metaTable // Keyed by set name and source name.
 	prepared       bool
@@ -357,6 +356,7 @@ type metaTable struct {
 	Database    *driver.Database
 	Table       *driver.Table
 	Attrs       map[string]*metaAttribute
+	defaults    driver.DataObject
 	items       map[uint64]driver.DataObject // Fields fixed by metadata for each predefined ID.
 	factory     objectFactory
 	storage     []*metaTable
@@ -427,7 +427,6 @@ func (s *schema) convert() (err error) {
 	s.databases = nil
 	s.databaseByName = make(map[string]*driver.Database)
 	s.items = nil
-	s.itemIDs = make(map[string]uint64)
 	s.tables = make(map[string]*metaTable)
 	s.tablesBySet = make(map[[2]string]*metaTable)
 	for _, source := range cfg.Sources() {
@@ -440,12 +439,6 @@ func (s *schema) convert() (err error) {
 		db := &driver.Database{Name: source.Name(), Connection: source.Conn(), Options: copyOptions(source.Options())}
 		s.databases = append(s.databases, db)
 		s.databaseByName[db.Name] = db
-	}
-	// Collect normalized item IDs before resolving references to predefined items.
-	for _, model := range cfg.Models() {
-		if err := indexModelItemIDs(s.itemIDs, model.Predefined()); err != nil {
-			return err
-		}
 	}
 	for _, enum := range cfg.Enums() {
 		for _, item := range enum.Items() {
@@ -476,22 +469,6 @@ func copyOptions(in map[string]any) driver.Options {
 	out := driver.Options{}
 	maps.Copy(out, in)
 	return out
-}
-
-func indexModelItemIDs(ids map[string]uint64, items []meta.PredefinedItem) error {
-	byID := make(map[uint64]meta.PredefinedItem, len(items))
-	for _, item := range items {
-		id := item.ID()
-		if id == 0 {
-			return fmt.Errorf("schema: %s has invalid uint64 id 0", item.Path())
-		}
-		if prior, ok := byID[id]; ok {
-			return fmt.Errorf("schema: %s and %s have duplicate id %d", prior.Path(), item.Path(), id)
-		}
-		byID[id] = item
-		ids[item.Path()] = id
-	}
-	return nil
 }
 
 func column(attr meta.Attribute) (*driver.Column, error) {
@@ -603,6 +580,22 @@ func (s *schema) convertModel(model meta.Model) error {
 		}
 		storage.Table.Columns = append(storage.Table.Columns, col)
 		field.column = col
+		if literal := attr.DefaultValue(); literal != nil {
+			value, err := itemValue(attr, literal)
+			if err != nil {
+				return err
+			}
+			// Keep file literals reusable. Each read and write gets its own reader.
+			if attr.Type().Collection {
+				value = driver.Cast(value, collectionElementType(attr.Type()), true)
+			} else if !attr.Type().IsFile() {
+				value = driver.Cast(value, col.Type, false)
+			}
+			if tab.defaults == nil {
+				tab.defaults = make(driver.DataObject)
+			}
+			tab.defaults[attr.Name()] = value
+		}
 		switch {
 		case attr.IsCreated():
 			tab.created = field
@@ -660,7 +653,13 @@ func (s *schema) convertModel(model meta.Model) error {
 		tab.items = make(map[uint64]driver.DataObject, len(items))
 	}
 	for _, item := range items {
-		id := s.itemIDs[item.Path()]
+		id := item.ID()
+		if id == 0 {
+			return fmt.Errorf("schema: %s has invalid uint64 id 0", item.Path())
+		}
+		if _, exists := tab.items[id]; exists {
+			return fmt.Errorf("schema: %s has duplicate id %d", item.Path(), id)
+		}
 		data := item.Data()
 		fields := make(driver.DataObject, len(data))
 		tab.items[id] = fields
@@ -679,7 +678,7 @@ func (s *schema) convertModel(model meta.Model) error {
 			if attr == nil || attr.column == nil {
 				return fmt.Errorf("schema: %s has invalid field %q", item.Path(), key)
 			}
-			val, err := s.itemValue(attr, val)
+			val, err := itemValue(attr, val)
 			if err != nil {
 				return err
 			}
@@ -699,7 +698,7 @@ func (s *schema) convertModel(model meta.Model) error {
 	return nil
 }
 
-func (s *schema) itemValue(attr meta.Attribute, v any) (any, error) {
+func itemValue(attr meta.Attribute, v any) (any, error) {
 	if v == nil {
 		return nil, nil
 	}
@@ -711,9 +710,9 @@ func (s *schema) itemValue(attr meta.Attribute, v any) (any, error) {
 		}
 		out := make([]any, rv.Len())
 		for i := range out {
-			value, err := s.itemScalarValue(info, rv.Index(i).Interface())
+			value, err := itemScalarValue(info, rv.Index(i).Interface())
 			if err != nil {
-				return nil, fmt.Errorf("schema: %s: %w", attr.Path(), err)
+				return nil, fmt.Errorf("schema: %s[%d]: %w", attr.Path(), i, err)
 			}
 			if info.PrimitiveTypeName() == meta.TypeBinary && value != nil {
 				if text, ok := value.(string); ok {
@@ -724,33 +723,16 @@ func (s *schema) itemValue(attr meta.Attribute, v any) (any, error) {
 		}
 		return out, nil
 	}
-	value, err := s.itemScalarValue(info, v)
+	value, err := itemScalarValue(info, v)
 	if err != nil {
 		return nil, fmt.Errorf("schema: %s: %w", attr.Path(), err)
 	}
 	return value, nil
 }
 
-func (s *schema) itemScalarValue(info meta.TypeInfo, v any) (any, error) {
-	if v == nil {
-		return v, nil
-	}
-	switch {
-	case info.IsEnum():
-		name, ok := v.(string)
-		if !ok {
-			return nil, fmt.Errorf("invalid enum value %v", v)
-		}
-		if item := info.Enum.Item(name); item != nil {
-			return item.ID(), nil
-		}
-		return nil, fmt.Errorf("unknown enum value %q", name)
-	case info.IsModel():
-		if name, ok := v.(string); ok {
-			if id, exists := s.itemIDs[name]; exists {
-				return id, nil
-			}
-		}
+func itemScalarValue(info meta.TypeInfo, v any) (any, error) {
+	if v != nil && info.IsRef() {
+		return info.ResolveItemID(v)
 	}
 	return v, nil
 }

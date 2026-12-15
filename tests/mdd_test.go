@@ -99,7 +99,7 @@ func TestNamedEnumValues(t *testing.T) {
 	if err := app.Execute(nil, func(ctx *Context) {
 		admin := ctx.UserByID(1)
 		assertEqual(t, admin.Type(), Enums.User.Type.Admin)
-		id = ctx.Orders().Add().SetCurrency(Enums.Currency.EUR).SetValidFor(admin.Type()).SetStatus(Enums.Order.Status.Draft).ID()
+		id = ctx.Orders().FindOrAddBy("currency", Enums.Currency.EUR).SetValidFor(admin.Type()).ID()
 	}); err != nil {
 		t.Fatal(err)
 	}

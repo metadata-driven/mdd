@@ -217,6 +217,10 @@ type Attribute interface {
 	// Type returns the resolved value type and its cardinality.
 	Type() TypeInfo
 
+	// DefaultValue returns the declared literal, or nil when omitted or null.
+	// The runtime resolves local item names against the attribute's target type.
+	DefaultValue() any
+
 	// IsCreated reports whether this is the scalar datetime field named created.
 	IsCreated() bool
 	// IsUpdated reports whether this is the scalar datetime field named updated.

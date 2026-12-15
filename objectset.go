@@ -386,7 +386,13 @@ func (s *ObjectSet) findOrAdd() *object {
 	}
 	for _, filter := range s.query.Filters {
 		if filter.Source == "" && filter.Column != "id" && (filter.Op == "" || filter.Op == driver.OpEqual) && len(filter.Values) > 0 {
-			result.modelObject().Set(filter.Column, cloneDataValue(filter.Values[0]))
+			value := cloneDataValue(filter.Values[0])
+			field := s.tab.Attrs[filter.Column]
+			if field.Type().IsEnum() {
+				// Filters store IDs, but enum setters require the corresponding items.
+				value = resolveAttributeValue(value, field, s.ctx)
+			}
+			result.modelObject().Set(filter.Column, value)
 		}
 	}
 	return result

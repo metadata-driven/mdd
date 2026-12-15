@@ -84,6 +84,12 @@ func (o *object) initObject(ctx *Context, tab *metaTable, id uint64) {
 	o.id = id
 	o.tab = tab
 	o.isNew = id == 0
+	if o.isNew && len(tab.defaults) != 0 {
+		o.changes = make(driver.DataObject, len(tab.defaults))
+		for name, value := range tab.defaults {
+			o.changes[name] = cloneDataValue(value)
+		}
+	}
 }
 
 func (o *object) setID(id uint64) {
@@ -136,6 +142,9 @@ func (o *object) takeChanges() driver.DataObject {
 	o.changes = nil
 	for name, value := range changes {
 		if o.tab.Attrs[name].Type().IsFile() {
+			if literal, ok := value.(string); ok {
+				changes[name] = driver.NewFile(literal)
+			}
 			continue
 		}
 		if o.data == nil {
@@ -390,6 +399,10 @@ func (o *object) Get(attr string) any {
 		}
 	}
 	value, field, ctx := o.getValue(attr)
+	return resolveAttributeValue(value, field, ctx)
+}
+
+func resolveAttributeValue(value any, field *metaAttribute, ctx *Context) any {
 	if value == nil || field == nil {
 		return value
 	}
@@ -404,7 +417,7 @@ func (o *object) Get(attr string) any {
 	if info.Collection {
 		target = reflect.SliceOf(target)
 	}
-	return convertAttribute(value, field, ctx, target, attr).Interface()
+	return convertAttribute(value, field, ctx, target, field.Name()).Interface()
 }
 
 func (o *object) getValue(attr string) (any, *metaAttribute, *Context) {
@@ -432,8 +445,16 @@ func (o *object) getValue(attr string) (any, *metaAttribute, *Context) {
 		}
 		return value, metaAttr, o.ctx
 	}
-	if value, ok := o.changes[attr]; ok && (o.ctx.readOnly || !metaAttr.Type().IsFile()) {
-		return value, metaAttr, o.ctx
+	if value, ok := o.changes[attr]; ok {
+		if !metaAttr.Type().IsFile() {
+			return value, metaAttr, o.ctx
+		}
+		if literal, ok := value.(string); ok {
+			return driver.NewFile(literal), metaAttr, o.ctx
+		}
+		if o.ctx.readOnly {
+			return value, metaAttr, o.ctx
+		}
 	}
 	if value, ok := o.data[attr]; ok {
 		return value, metaAttr, o.ctx

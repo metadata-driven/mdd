@@ -67,7 +67,7 @@ The files in `models/` use `package models`; `main.go` imports that package. The
 # Application models, data structures, storage and presentation.
 # https://github.com/metadata-driven/spec
 mdd: 1.0
-revision: 1.1.0
+revision: 1.1.1
 
 name: shop
 
@@ -102,6 +102,7 @@ models:
       - name: type
         title: User type
         type: enum
+        default_value: customer
         items:
           - name: admin
             title: Administrator
@@ -139,9 +140,10 @@ models:
 ```
 
 MySQL stores users and orders and enforces unique logins. The user's `ava`
-attribute uses the file source. The `type` enum supplies a display icon, and
-the computed `orders` set finds that user's orders by ID and sorts them by
-amount.
+attribute uses the file source. New users start with the `customer` type.
+`Add()` applies `default_value` immediately, so the user's icon is available
+before the first write. The computed `orders` set lists the user's orders
+with the newest first.
 
 ### Embed the metadata
 

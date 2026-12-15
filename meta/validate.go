@@ -44,27 +44,44 @@ func validationSingleValue(typeInfo TypeInfo, value any, location string) {
 	if value == nil {
 		return
 	}
-	switch {
-	case typeInfo.IsEnum():
-		name, ok := value.(string)
-		if ok && typeInfo.Enum.Item(name) != nil {
-			return
+	if typeInfo.IsRef() {
+		if _, err := typeInfo.ResolveItemID(value); err != nil {
+			panic(fmt.Errorf("%s: %w", location, err))
 		}
-		panic(fmt.Errorf("%s: %v is not an item of enum %q", location, value, typeInfo.Enum.Path()))
-	case typeInfo.IsModel():
-		if path, ok := value.(string); ok {
-			if item := typeInfo.Model.Root().Lookup(path); item != nil && item.Kind() == KindPredefinedItem {
-				if parent := item.Parent(); parent != nil && parent.Path() == typeInfo.Model.Path() {
-					return
-				}
-				panic(fmt.Errorf("%s: predefined item %q does not belong to model %q", location, path, typeInfo.Model.Path()))
+		return
+	}
+	validationScalarValue(typeInfo, value, location)
+}
+
+// ResolveItemID resolves one reference in default_value or predefined item data.
+// Names are local to the attribute's target type. Model references also accept numeric IDs.
+func (t TypeInfo) ResolveItemID(value any) (uint64, error) {
+	name, named := value.(string)
+	if named && strings.Contains(name, ".") {
+		return 0, fmt.Errorf("expected a local item name without a type prefix, got %q", name)
+	}
+	switch {
+	case t.IsEnum():
+		if named {
+			if item := t.Enum.Item(name); item != nil {
+				return item.ID(), nil
 			}
 		}
-		if !validationInteger(value, false) {
-			panic(fmt.Errorf("%s: value %v is incompatible with type %q", location, value, TypeID))
+		return 0, fmt.Errorf("%v is not an item of enum %q", value, t.Enum.Path())
+	case t.IsModel():
+		if named {
+			item := t.Model.Lookup(t.Model.Path() + "." + name)
+			if item != nil && item.Kind() == KindPredefinedItem {
+				return item.(PredefinedItem).ID(), nil
+			}
+			return 0, fmt.Errorf("unknown predefined item %q in model %q", name, t.Model.Path())
 		}
+		if validationInteger(value, false) {
+			return reflect.ValueOf(value).Convert(reflect.TypeFor[uint64]()).Uint(), nil
+		}
+		return 0, fmt.Errorf("expected a predefined item name or numeric ID for model %q, got %v", t.Model.Path(), value)
 	default:
-		validationScalarValue(typeInfo, value, location)
+		return 0, fmt.Errorf("type %q does not reference items", t)
 	}
 }
 

@@ -101,6 +101,7 @@ func (o *node) LookupQuery() string { return o.lookupQuery }
 func (o *node) Unit() string        { return o.unit }
 func (o *node) Multiline() bool     { return o.multiline }
 func (o *node) Required() bool      { return o.required }
+func (o *node) DefaultValue() any   { return o.raw["default_value"] }
 func (o *node) Data() js.Object     { return o.itemData }
 
 func (o *node) ID() uint64 {
@@ -176,6 +177,9 @@ func (o *node) initialize(inlineEnum bool) {
 		o.path = o.section + "." + o.name
 	default:
 		o.path = o.parent.path + "." + o.section + "." + o.name
+	}
+	if !inlineEnum && o.section != "attrs" && o.raw.Has("default_value") {
+		panic(fmt.Errorf("%s.default_value is only allowed on attributes", o.path))
 	}
 	if o.section == "attrs" {
 		o.parsedType = valueType{name: TypeString, length: 255}
@@ -788,6 +792,12 @@ func (o *node) validateAttribute() {
 		panic(fmt.Errorf("%s.items is allowed only on enum or enum[] declarations", o.Path()))
 	}
 	typeInfo := o.Type()
+	if o.raw.Has("default_value") {
+		if typeInfo.Set || o.IsCreated() || o.IsUpdated() {
+			panic(fmt.Errorf("%s.default_value is not allowed on sets or automatic timestamps", o.Path()))
+		}
+		validationAttributeValue(o, o.DefaultValue(), o.Path()+".default_value")
+	}
 	if typeInfo.Collection && typeInfo.IsPrimitive() {
 		switch typeInfo.Primitive.Name() {
 		case TypeBool, TypeJSON, TypeFile:

@@ -17,7 +17,7 @@ func TestAttributeQueries(t *testing.T) {
 	app := NewApp()
 	err := app.Execute(nil, func(ctx *Context) {
 		alice := ctx.Users().Add().SetLogin("alice")
-		bob := ctx.Users().Add().SetLogin("bob")
+		bob := ctx.Users().Add().SetLogin("bob").SetType(nil)
 		base := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 
 		var placed []uint64

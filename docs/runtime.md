@@ -645,6 +645,20 @@ if user.IsNew() {
 }
 ```
 
+`Add()` applies [attribute defaults](metadata-format.md#initial-attribute-values)
+in memory in both writable and read-only contexts. For example, with
+`default_value: usd` on `order.currency`, the first call to `Currency()`
+returns the USD enum item before the order has an ID.
+
+```go
+order := ctx.Orders().Add()
+order.SetCurrency(Enums.Currency.EUR)
+```
+
+`FindOrAdd` and `FindOrAddBy` apply equality filters after these defaults
+only when creating a record. Subsequent setters take precedence. The first
+write includes the resulting values and runs `OnNew` after assigning the ID.
+
 Use `meta.Attribute.IsCreated()` and `meta.Attribute.IsUpdated()` to identify
 automatic timestamps. For a bound attribute, call `attr.Meta().IsCreated()`
 or `attr.Meta().IsUpdated()`.

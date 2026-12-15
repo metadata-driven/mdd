@@ -356,7 +356,13 @@ func castScalar(value any, typ DataType) any {
 
 // ParseTime decodes a timestamp from a storage representation.
 func ParseTime(value string) (Time, error) {
-	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999", "2006-01-02 15:04:05", "2006-01-02"} {
+	for _, layout := range []string{
+		time.RFC3339Nano,
+		"2006-01-02T15:04:05.999999999",
+		"2006-01-02 15:04:05.999999999Z07:00",
+		"2006-01-02 15:04:05.999999999",
+		"2006-01-02",
+	} {
 		if parsed, err := time.Parse(layout, value); err == nil {
 			return parsed.UTC().Truncate(time.Microsecond), nil
 		}
