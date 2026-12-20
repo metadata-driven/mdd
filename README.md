@@ -518,7 +518,26 @@ Each run uses a new context and transaction. Log messages start with `[cron]` by
 
 The main module registers the `mem`, `file`, `json` and `yaml` storage
 drivers. The example imports `github.com/metadata-driven/mdd/driver/mysql`
-to register the MySQL driver. SQLite is a [separate Go module](driver/sqlite/go.mod)
+to register the MySQL driver.
+
+To use PostgreSQL, register its driver in your application.
+
+```go
+import _ "github.com/metadata-driven/mdd/driver/postgres"
+```
+
+Set the source's connection URL in your metadata.
+
+```yaml
+sources:
+  - name: main
+    conn: 'postgres://shop@localhost:5432/shop'
+```
+
+The driver also accepts `postgresql://`. See the [PostgreSQL guide](docs/runtime.md#postgresql)
+for database creation, storage types and full-text search.
+
+SQLite is a [separate Go module](driver/sqlite/go.mod)
 using the pure-Go `modernc.org/sqlite` driver. When using SQLite, install and
 import `github.com/metadata-driven/mdd/driver/sqlite` and check its `go.mod`
 for the Go version requirement.

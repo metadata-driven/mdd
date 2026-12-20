@@ -18,6 +18,45 @@ GOWORK=off go test ./...
 
 The root suite includes MySQL tests that expect a local `testdb` database.
 
+## PostgreSQL
+
+Import `github.com/metadata-driven/mdd/driver/postgres` for its registration
+side effect. The driver is part of the root module and uses `github.com/lib/pq`.
+
+```yaml
+sources:
+  - name: main
+    conn: 'postgres://shop@localhost:5432/shop?create'
+```
+
+Both `postgres://` and `postgresql://` accept PostgreSQL connection options
+such as `sslmode` and `search_path`. By default the database must already exist.
+With `?create` or `?create=true`, the driver connects to the maintenance database
+`postgres` and creates the requested database if missing. The role needs
+permission to connect to `postgres` and the `CREATEDB` privilege to create a database.
+
+On open, the driver creates missing tables and columns in the current schema
+and reconciles its own indexes. It leaves extra columns in place. If a stored
+column has an incompatible type, migrate the column before reopening the source.
+
+IDs and references use `numeric(20,0)` to cover the full `uint64` range. A
+PostgreSQL sequence generates positive IDs and the driver skips IDs already
+used by explicit inserts. Decimals use `numeric`, UTC timestamps use
+`timestamptz`, binary values and files use `bytea`, and JSON and collections
+use `jsonb`. Files load on first read inside the transaction.
+
+Regular and unique indexes use B-tree. A `fulltext` index on string columns
+uses GIN with the `simple` text search configuration. For a full-text index
+on `book` and `instructions`, query the same expression in column order.
+
+```go
+orders := ctx.Orders().WhereSQL(
+    "to_tsvector('simple', j0.book || ' ' || j0.instructions) @@ plainto_tsquery('simple', $1)",
+    "Paris")
+```
+
+The structured `~` operator performs a case-sensitive substring search.
+
 ## Storage schema renames
 
 On opening a source, MDD passes the model's `previous_set` as
@@ -33,8 +72,8 @@ When both exist, the driver returns an error. In record-based storage, column
 conflicts are checked per record. Keep a former name free from other
 declarations while it is used for a rename.
 
-MySQL and SQLite rename tables and columns before reconciling their indexes.
-SQLite applies the schema changes in one transaction. MySQL DDL commits each
+MySQL, PostgreSQL and SQLite rename tables and columns before reconciling indexes.
+PostgreSQL and SQLite apply the schema changes in one transaction. MySQL DDL commits each
 statement, so reopening with the same configuration can resume the migration
 after a later operation fails. The JSON and YAML drivers rewrite the database
 document. The `file` driver updates record fields and separately stored file
@@ -181,7 +220,7 @@ the main record and supply nil for selected joined fields. Filters apply after j
 so comparisons against missing joined fields do not match. Ascending order places missing joined
 fields first, and descending order places them last. Pagination and callbacks
 use the main record's ID. Joins are supported by mem, JSON, YAML, file, MySQL,
-and SQLite drivers, with each driver's existing restrictions on filtering and ordering.
+PostgreSQL and SQLite drivers, with each driver's existing restrictions on filtering and ordering.
 
 `Set.Query` adds conditions and ordering from an xquery expression. The set's
 model is the default `from`, and `{{...}}` expressions are evaluated against the
@@ -228,7 +267,8 @@ references are `uint64`, integers are `int64`, decimals are `json.Number`, and
 strings, timestamps and base64-encoded binary values are `string` (a nil
 binary value remains nil). MySQL uses
 `JSON_CONTAINS` with the entire list for `&=` and one check per candidate
-combined with OR for `|=`. SQLite uses registered JSON comparison functions
+combined with OR for `|=`. PostgreSQL uses `jsonb` containment (`@>`) with
+the entire list for `&=` and each candidate for `|=`. SQLite uses registered JSON comparison functions
 that preserve integer precision. The mem, file, JSON and YAML drivers compare
 decoded values in memory. No collection
 index is implied. Callers constructing driver queries directly should supply
@@ -486,7 +526,8 @@ Passing nil to `ctx.SetLogger` restores the inherited logger. Passing nil to
 `app.SetLogger` restores `slog.Default()` for new contexts. Errors from `Open`,
 `Close`, and transaction execution are logged at `Error` with an `err` attribute.
 
-To enable MySQL statement tracing, set `mysql.SQLTracer` to a `*slog.Logger`
+To trace MySQL or PostgreSQL statements, set `mysql.SQLTracer` or
+`postgres.SQLTracer` to a `*slog.Logger`
 with `Debug` enabled before using the driver. Statements are logged in the `sql`
 attribute.
 
@@ -906,7 +947,7 @@ on insertion. The ordinary model API protects predefined records from deletion.
 File operations use a driver's streaming interface when
 available and otherwise buffer the value in memory. Binary collections are
 stored as JSON arrays of base64 strings and read as `[][]byte`. Boolean, JSON,
-and file collections are not supported. SQLite and MySQL expose JSON numbers as `json.Number` when
+and file collections are not supported. SQLite, MySQL and PostgreSQL expose JSON numbers as `json.Number` when
 reading raw values to preserve their precision.
 
 Reserve predefined IDs for their declared items when using persistent storage.
@@ -971,7 +1012,7 @@ When the callback returns normally, MDD commits in this order.
    The order of sources is unspecified.
 3. Run model `OnAfterCommit` hooks once all driver commits succeed.
 
-MySQL with InnoDB and SQLite report a `UNIQUE` index violation during the
+MySQL with InnoDB, PostgreSQL and SQLite report a `UNIQUE` index violation during the
 `INSERT` or `UPDATE`. MDD panics on that error during the flush, before any
 driver commit. If the panic reaches `app.Execute`, it rolls back the open
 transactions and returns the error.
@@ -1012,7 +1053,7 @@ errors. To abort `Execute` on a driver error, panic with it as in the example.
 
 ## Native SQL queries
 
-MySQL and SQLite support SQL predicates on a regular set.
+MySQL, PostgreSQL and SQLite support SQL predicates on a regular set.
 
 ```go
 orders := ctx.Orders().
@@ -1027,6 +1068,10 @@ column names and `j0` as the stable alias of the model's primary table. Use
 `?` placeholders and pass the values as separate arguments. Arguments use
 the SQL driver's binding types. Structured filters, ordering, and pagination
 continue to apply.
+
+PostgreSQL also accepts `$1`, `$2` and so on. Number parameters from `$1`
+in each `WhereSQL` call. When using the JSONB `?` operator with parameters,
+use numbered placeholders, for example `WhereSQL("j0.parcel ? $1", "weight_g")`.
 
 Use a full SQL query when you need to control joins, grouping, or other
 clauses directly.
@@ -1051,20 +1096,21 @@ than once.
 
 Structured queries always use `driver.Transaction.Fetch`, including when
 `driver.Query.SQLFilters` contains native predicates. Raw SQL statements are
-held by the set and sent directly to `driver.SQLTransaction.FetchSQL`. MySQL
-and SQLite buffer results and close the SQL rows before invoking callbacks
+held by the set and sent directly to `driver.SQLTransaction.FetchSQL`. MySQL,
+PostgreSQL and SQLite buffer results and close the SQL rows before invoking callbacks
 in either method. Drivers without SQL support return
 `driver.ErrSQLUnsupported` for SQL predicates and raw queries.
 
 `ctx.RawSQLTransaction(source)` returns the context's raw driver transaction
-with SQL support. MySQL and SQLite implement `driver.SQLTransaction`, which
+with SQL support. MySQL, PostgreSQL and SQLite implement `driver.SQLTransaction`, which
 provides both `FetchSQL` and `ExecSQL`. For other drivers,
 `RawSQLTransaction` panics with `driver.ErrSQLUnsupported`.
 
 `FetchSQL` calls `func(row []any) error` for each row. Values follow the SQL
 column order and use Go types based on the SQL result types. Text is `string`,
 binary data is `[]byte`, and `NULL` is `nil`. MySQL returns unsigned integers
-as `uint64` and `DECIMAL` values as strings to preserve precision. SQLite uses
+as `uint64` and `DECIMAL` values as strings to preserve precision. PostgreSQL
+returns `numeric` values (including IDs) and `jsonb` as strings. SQLite uses
 its storage types, including `int64` for `INTEGER` and `float64` for `REAL`.
 When several MDD types share a physical SQL type, as with SQLite booleans and
 integers, `FetchSQL` uses the physical type.
@@ -1092,6 +1138,11 @@ if err := tx.ExecSQL("UPDATE orders SET amount = ? WHERE id = ?", []any{amount, 
 
 `ExecSQL` accepts the SQL arguments as a slice and returns an error. Pass a
 non-nil `*int64` for the last inserted ID or affected row count, and `nil` for
-each result you want to skip. Supply trusted SQL and pass values as parameters.
+each result you want to skip. On PostgreSQL, requesting the last inserted ID
+adds `RETURNING id` unless the statement already has a `RETURNING` clause.
+The clause must return one integer ID per row that fits in `int64`. For several
+rows, the driver returns the last ID and the number of rows returned.
+
+Supply trusted SQL and pass values as parameters.
 As with other raw writes, model hooks and cache invalidation are bypassed. The
 database's transaction rules apply, including any implicit commits for DDL.

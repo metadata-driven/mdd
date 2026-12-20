@@ -342,6 +342,10 @@ it. Creation requires the MySQL `CREATE` privilege. New databases use
 `utf8mb4` with `utf8mb4_unicode_ci`. Native MySQL DSN parameters such as
 `charset` continue to configure the connection.
 
+The [PostgreSQL driver](runtime.md#postgresql) accepts `postgres://` and
+`postgresql://` URLs. For example, `postgres://app@localhost:5432/test_app?create`
+creates `test_app` if it is missing. Omit `create` to require an existing database.
+
 A source declaration itself has no fixed physical shape. Its adapter may combine
 several resources, such as a database and an internal cache, and may eventually
 reference other sources. Source composition is intentionally not specified yet.

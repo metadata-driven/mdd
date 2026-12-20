@@ -15,5 +15,6 @@ require (
 
 require (
 	github.com/goldic/xtpl v0.0.0-20261204131050-0ab4904e6357
+	github.com/lib/pq v1.12.3
 	gopkg.in/yaml.v3 v3.0.1
 )
