@@ -55,7 +55,7 @@ func validationSingleValue(typeInfo TypeInfo, value any, location string) {
 
 // ResolveItemID resolves one reference in default_value or predefined item data.
 // Names are local to the attribute's target type. Model references also accept numeric IDs.
-func (t TypeInfo) ResolveItemID(value any) (uint64, error) {
+func (t TypeInfo) ResolveItemID(value any) (int64, error) {
 	name, named := value.(string)
 	if named && strings.Contains(name, ".") {
 		return 0, fmt.Errorf("expected a local item name without a type prefix, got %q", name)
@@ -76,8 +76,8 @@ func (t TypeInfo) ResolveItemID(value any) (uint64, error) {
 			}
 			return 0, fmt.Errorf("unknown predefined item %q in model %q", name, t.Model.Path())
 		}
-		if validationInteger(value, false) {
-			return reflect.ValueOf(value).Convert(reflect.TypeFor[uint64]()).Uint(), nil
+		if id, ok := integerValue(value); ok && id >= 0 {
+			return id, nil
 		}
 		return 0, fmt.Errorf("expected a predefined item name or numeric ID for model %q, got %v", t.Model.Path(), value)
 	default:
@@ -95,9 +95,10 @@ func validationScalarValue(typeInfo TypeInfo, value any, location string) {
 	case TypeBool:
 		_, valid = value.(bool)
 	case TypeID:
-		valid = validationInteger(value, false)
+		id, ok := integerValue(value)
+		valid = ok && id >= 0
 	case TypeInt:
-		valid = validationInteger(value, true)
+		_, valid = integerValue(value)
 	case TypeNumber:
 		var number string
 		number, valid = validationNumber(value)
@@ -179,16 +180,15 @@ func validationJSON(value any) bool {
 	}
 }
 
-func validationInteger(value any, signed bool) bool {
-	number := reflect.ValueOf(value)
-	switch number.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return signed || number.Int() >= 0
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return number.Uint() <= math.MaxInt64
-	default:
-		return false
+func integerValue(value any) (int64, bool) {
+	n := reflect.ValueOf(value)
+	if n.CanInt() {
+		return n.Int(), true
 	}
+	if n.CanUint() && n.Uint() <= math.MaxInt64 {
+		return int64(n.Uint()), true
+	}
+	return 0, false
 }
 
 func validationNumber(value any) (string, bool) {

@@ -17,7 +17,7 @@ func (ctx *Context) Orders() *mdd.Set[Order] {
 }
 
 func (o *Order) Context() *Context      { return mdd.Ctx[Context](o) }
-func (o *Order) ID() uint64             { return mdd.ID(o) }
+func (o *Order) ID() int64              { return mdd.ID(o) }
 func (o *Order) Ts() time.Time          { return mdd.Attr[time.Time](o, "ts") }
 func (o *Order) User() *User            { return mdd.Attr[*User](o, "user") }
 func (o *Order) Status() mdd.EnumItem   { return mdd.Attr[mdd.EnumItem](o, "status") }

@@ -16,7 +16,7 @@ import (
 
 // Object is the common interface embedded by model types.
 type Object interface {
-	ID() uint64
+	ID() int64
 	UID() string
 	String() string
 	Icon() string
@@ -46,7 +46,7 @@ type Object interface {
 
 type objectKey struct {
 	tab *metaTable
-	id  uint64 // object id
+	id  int64 // object id
 }
 
 type afterCommitHook interface {
@@ -62,7 +62,7 @@ type object struct {
 	self     objectValue
 	ctx      *Context
 	tab      *metaTable
-	id       uint64
+	id       int64
 	data     driver.DataObject
 	changes  driver.DataObject
 	original driver.DataObject
@@ -83,7 +83,7 @@ func (o *object) modelObject() Object {
 	return o.self.(Object)
 }
 
-func (o *object) initObject(ctx *Context, tab *metaTable, id uint64) {
+func (o *object) initObject(ctx *Context, tab *metaTable, id int64) {
 	o.ctx = ctx
 	o.id = id
 	o.tab = tab
@@ -96,7 +96,7 @@ func (o *object) initObject(ctx *Context, tab *metaTable, id uint64) {
 	}
 }
 
-func (o *object) setID(id uint64) {
+func (o *object) setID(id int64) {
 	o.id = id
 	o.loaded = true
 	o.deleted = false
@@ -172,7 +172,7 @@ func (o *object) MDDContext() *Context {
 
 // ID returns zero for a new object in a read-only context.
 // In a writable context it assigns an ID on first use.
-func (o *object) ID() uint64 {
+func (o *object) ID() int64 {
 	if o == nil {
 		return 0
 	}
@@ -244,38 +244,23 @@ func (o *object) Is(values ...any) bool {
 			if o.ctx != nil && other.ctx != nil && o.ctx.app != other.ctx.app {
 				continue
 			}
-			if otherKey := other.objectKey(); key.tab != nil && key.id != 0 && key == otherKey {
+			if otherKey := other.objectKey(); key.tab != nil && key.id > 0 && key == otherKey {
 				return true
 			}
-		} else if id := comparableID(val); id != 0 && key.id == id {
+		} else if id := comparableID(val); id > 0 && key.id == id {
 			return true
 		}
 	}
 	return false
 }
 
-func comparableID(value any) uint64 {
-	switch n := value.(type) {
-	case uint64:
-		return n
-	case int:
-		if n > 0 {
-			return uint64(n)
-		}
-	case int64:
-		if n > 0 {
-			return uint64(n)
-		}
-	default:
-		v := reflect.ValueOf(value)
-		switch v.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			if n := v.Int(); n > 0 {
-				return uint64(n)
-			}
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return v.Uint()
-		}
+func comparableID(value any) int64 {
+	n := reflect.ValueOf(value)
+	if n.CanInt() {
+		return n.Int()
+	}
+	if n.CanUint() {
+		return int64(n.Uint())
 	}
 	return 0
 }
@@ -348,7 +333,7 @@ func (o *object) Delete() {
 	defer func() { o.deleting = false }()
 	hook, onDelete := o.self.(interface{ OnDelete() })
 	_, onAfterCommit := o.self.(interface{ OnAfterCommit() })
-	exists := o.id != 0
+	exists := o.id > 0
 	if exists && (onDelete || onAfterCommit) {
 		exists = !o.Deleted()
 	}

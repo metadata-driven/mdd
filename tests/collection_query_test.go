@@ -38,7 +38,7 @@ models:
 	err = app.Execute(nil, func(ctx *collectionContext) {
 		entry := ctx.NewSet("entries").Add()
 		entry.Set("numbers", []float64{1.25, 2.5})
-		entry.Set("ids", []uint64{12, 112})
+		entry.Set("ids", []int64{12, 112})
 		entry.Set("times", []time.Time{moment})
 		entry.Set("binaries", [][]byte{[]byte("hello"), {}})
 		entry.Set("labels", []string{"", "test"})

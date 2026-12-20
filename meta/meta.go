@@ -194,7 +194,7 @@ type Enum interface {
 	// It returns nil for missing items and items of other enums.
 	Item(name string) EnumItem
 	// ItemByID returns the value with the given ID, or nil if it is absent.
-	ItemByID(id uint64) EnumItem
+	ItemByID(id int64) EnumItem
 }
 
 // EnumItem describes a value declared in an enumeration.
@@ -202,7 +202,7 @@ type EnumItem interface {
 	Node
 
 	// ID returns the explicit or positional identifier.
-	ID() uint64
+	ID() int64
 }
 
 // Attribute describes a field declared on a model or exposed by an enumeration.
@@ -262,7 +262,7 @@ type PredefinedItem interface {
 	Node
 
 	// ID returns the explicit or positional identifier.
-	ID() uint64
+	ID() int64
 	// Data returns the item's declared data.
 	Data() js.Object
 }

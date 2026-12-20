@@ -27,7 +27,7 @@ var _ driver.SQLTransaction = (*transaction)(nil)
 func (t *transaction) Commit() error { return dbError(t.dbTx.Commit()) }
 func (t *transaction) Rollback()     { _ = t.dbTx.Rollback() }
 
-func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
+func (t *transaction) Get(table string, id int64) (driver.DataObject, error) {
 	tab, err := t.table(table, id)
 	if err != nil {
 		return nil, err
@@ -41,7 +41,7 @@ func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 		q.Fields[i].Column = col.Name
 	}
 	var row driver.DataObject
-	err = t.Fetch(q, func(_ uint64, values []any) error {
+	err = t.Fetch(q, func(_ int64, values []any) error {
 		row = make(driver.DataObject, len(values))
 		for i, value := range values {
 			row[tab.Columns[i].Name] = value
@@ -54,14 +54,14 @@ func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 	return row, err
 }
 
-func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint64, error) {
+func (t *transaction) Set(table string, id int64, data driver.DataObject) (int64, error) {
 	tab, err := t.table(table, id)
 	if err != nil {
 		return 0, err
 	}
 	var args params
 	var columns, values, updates []string
-	if id != 0 {
+	if id > 0 {
 		columns = append(columns, "id")
 		values = append(values, args.add(id))
 	}
@@ -77,7 +77,7 @@ func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint
 		column := quote(name)
 		columns = append(columns, column)
 		values = append(values, args.add(value))
-		if id != 0 {
+		if id > 0 {
 			updates = append(updates, column+"=EXCLUDED."+column)
 		}
 	}
@@ -94,7 +94,7 @@ func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint
 	} else {
 		statement += "DO NOTHING"
 	}
-	if id != 0 {
+	if id > 0 {
 		_, err := t.dbTx.ExecContext(t.ctx, traceSQL(statement), args...)
 		if err != nil {
 			return 0, dbError(err)
@@ -105,7 +105,7 @@ func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint
 	// leaving all other unique violations visible to the caller.
 	statement += " RETURNING id"
 	for {
-		var generated uint64
+		var generated int64
 		err := t.dbTx.QueryRowContext(t.ctx, traceSQL(statement), args...).Scan(&generated)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return generated, dbError(err)
@@ -113,7 +113,7 @@ func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint
 	}
 }
 
-func (t *transaction) Increment(table string, id uint64, data driver.DataObject) error {
+func (t *transaction) Increment(table string, id int64, data driver.DataObject) error {
 	tab, err := t.table(table, id)
 	if err != nil || len(data) == 0 {
 		return err
@@ -133,7 +133,7 @@ func (t *transaction) Increment(table string, id uint64, data driver.DataObject)
 	return dbError(err)
 }
 
-func (t *transaction) Delete(table string, id uint64) error {
+func (t *transaction) Delete(table string, id int64) error {
 	if _, err := t.table(table, id); err != nil {
 		return err
 	}
@@ -142,9 +142,9 @@ func (t *transaction) Delete(table string, id uint64) error {
 	return dbError(err)
 }
 
-func (t *transaction) table(name string, id uint64) (*driver.Table, error) {
-	if id > driver.MaxID {
-		return nil, driver.ErrIDOutOfRange
+func (t *transaction) table(name string, id int64) (*driver.Table, error) {
+	if id < 0 {
+		return nil, driver.ErrInvalidID
 	}
 	table := t.conn.scheme.TableByName(name)
 	if table == nil {
@@ -158,16 +158,10 @@ func (t *transaction) readColumn(table string, col *driver.Column, value any) (a
 		return nil, nil
 	}
 	switch col.Type {
-	case driver.TypeID, driver.TypeFile:
-		var id sql.Null[uint64]
-		if err := id.Scan(value); err != nil {
-			return nil, err
-		}
-		if col.Type == driver.TypeID {
-			return id.V, nil
-		}
+	case driver.TypeFile:
+		id := value.(int64)
 		return driver.NewFile(func() (io.ReadCloser, error) {
-			return t.readFile(table, col.Name, id.V)
+			return t.readFile(table, col.Name, id)
 		}), nil
 	case driver.TypeDecimal:
 		var decimal sql.NullString
@@ -214,7 +208,7 @@ func encode(col *driver.Column, value any) (any, error) {
 	return value, nil
 }
 
-func (t *transaction) readFile(table, field string, id uint64) (io.ReadCloser, error) {
+func (t *transaction) readFile(table, field string, id int64) (io.ReadCloser, error) {
 	statement := "SELECT " + quote(field) + " FROM " + quote(table) + " WHERE id=$1"
 	var data []byte
 	err := t.dbTx.QueryRowContext(t.ctx, traceSQL(statement), id).Scan(&data)

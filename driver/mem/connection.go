@@ -47,14 +47,14 @@ func NewConnection(schema *driver.Database, initial *Snapshot, save SaveFunc) (*
 		if table == nil || table.Name == "" {
 			return nil, errors.New("mem: invalid table")
 		}
-		if c.state.Sequences[table.Name] > driver.MaxID {
-			return nil, fmt.Errorf("mem: sequence for %s: %w", table.Name, driver.ErrIDOutOfRange)
+		if c.state.Sequences[table.Name] < 0 {
+			return nil, fmt.Errorf("mem: sequence for %s: %w", table.Name, driver.ErrInvalidID)
 		}
 		if c.state.Tables[table.Name] == nil {
-			c.state.Tables[table.Name] = map[uint64]driver.DataObject{}
+			c.state.Tables[table.Name] = map[int64]driver.DataObject{}
 		}
 		for id, row := range c.state.Tables[table.Name] {
-			if id == 0 || id > driver.MaxID {
+			if id <= 0 {
 				return nil, fmt.Errorf("mem: invalid record ID %d in %s", id, table.Name)
 			}
 			if row == nil {

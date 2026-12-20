@@ -29,9 +29,9 @@ type migrationRecord struct {
 }
 
 func (c *Connection) load(plan rename.Plan, changes *migration) (*mem.Snapshot, error) {
-	snapshot := &mem.Snapshot{Tables: map[string]map[uint64]driver.DataObject{}}
+	snapshot := &mem.Snapshot{Tables: map[string]map[int64]driver.DataObject{}}
 	for _, table := range c.schema.Tables {
-		rows := map[uint64]driver.DataObject{}
+		rows := map[int64]driver.DataObject{}
 		snapshot.Tables[table.Name] = rows
 		storageName := table.Name
 		if pair, ok := plan.Tables[table.Name]; ok {
@@ -56,8 +56,8 @@ func (c *Connection) load(plan rename.Plan, changes *migration) (*mem.Snapshot, 
 				return nil
 			}
 			dir := filepath.Dir(path)
-			id, e := strconv.ParseUint(filepath.Base(dir), 10, 63)
-			if e != nil || id == 0 || dir != c.recordDir(storageName, id) {
+			id, e := strconv.ParseInt(filepath.Base(dir), 10, 64)
+			if e != nil || id <= 0 || dir != c.recordDir(storageName, id) {
 				return fmt.Errorf("file: invalid record path %q", path)
 			}
 			f, e := os.Open(path)

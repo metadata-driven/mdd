@@ -20,15 +20,20 @@ The root suite includes MySQL tests that expect a local `testdb` database.
 
 ## IDs
 
-The Go API uses `uint64` for record IDs, references, enum IDs and cursors.
-The maximum is `driver.MaxID` (`0x7fffffffffffffff`, or `9223372036854775807`).
-Zero requests a generated ID on insert, clears a reference or starts a query
-at the beginning. Stored records have positive IDs.
+The Go API uses `int64` for record IDs, references, enum IDs and cursors.
+Stored records and declared items have positive IDs. A new record starts
+with ID zero. Passing zero to `Transaction.Set` requests a generated ID.
+Zero also represents an unset reference or the start of a query.
+Negative IDs and cursors are invalid.
+
+Regenerate model bindings with `go generate ./models` after updating MDD.
+Custom drivers and application callbacks must use `int64` for IDs and
+`[]int64` for lists of IDs.
 
 PostgreSQL and MySQL store IDs and references in signed `bigint` columns.
 SQLite uses `INTEGER`. Before opening an incompatible schema, check that all
-IDs fit this range and migrate the ID and reference columns, preserving
-primary keys and automatic ID generation. SQLite reference columns need a
+IDs fit in a signed 64-bit integer. Migrate the ID and reference columns
+while preserving primary keys and automatic ID generation. SQLite reference columns need a
 `CHECK` that requires non-negative integer storage. Rebuild tables missing
 that constraint before using `Increment` on references, since SQLite can
 promote an overflowing integer sum to `REAL`.
@@ -182,10 +187,10 @@ the table and `Index` optionally selects one of its indexes. `Filters` and
 `Order` specify conditions and per-field ordering; `Limit` and `Cursor`
 control pagination. When no explicit order is supplied, results follow the
 selected index or the primary ID order. Equal sort values are ordered by ID,
-using the direction of the last sort column. `Cursor` is the `uint64` ID of
+using the direction of the last sort column. `Cursor` is the `int64` ID of
 the last delivered record. Zero starts at the beginning of the query.
 `Extra` is reserved for driver-specific queries; the current drivers reject it.
-Driver `Fetch` calls `func(id uint64, data []any) error` for each record.
+Driver `Fetch` calls `func(id int64, data []any) error` for each record.
 `Fields` selects the values delivered in `data`, in the listed order. If
 `Fields` is empty, `data` is nil. Each value uses its column's driver type,
 including `driver.File` for a non-empty file read within the transaction.
@@ -194,9 +199,11 @@ returns the set. To continue a list, take the last delivered record's ID and
 pass it to `SetCursor` on the next request with the same filters and order.
 A full page can be followed by an empty page.
 
-MDD calls `Database.BuildLookups` after assembling all models and before
-opening any connections. Table, column and index lookups only read the
-schema. During assembly they search the slices directly.
+MDD builds the table, column and index lookup maps after assembling all
+models and before opening connections. Drivers read the completed schema.
+When building a driver schema by hand, call `db.TableByName("")` once after
+defining all tables, columns and indexes, before opening a connection.
+Build a new schema when adding or renaming fields.
 
 `Joins` adds left joins to tables in the same database. Each `QueryJoin` specifies
 the parent `Source`, its local `Column`, the target `Table`, and the resulting
@@ -277,8 +284,8 @@ Both work through joined references, such as `where(user.tags |= featured, pinne
 `Where` also accepts the operator constants exposed by `mdd`, such as
 `mdd.OpContainsAll` and `mdd.OpContainsAny`; string operators remain valid.
 At the driver boundary, `driver.OpContainsAll` and `driver.OpContainsAny` accept
-a nonempty list of scalar candidates for a JSON array column: IDs and
-references are `uint64`, integers are `int64`, decimals are `json.Number`, and
+a nonempty list of scalar candidates for a JSON array column. IDs, references
+and integers are `int64`, decimals are `json.Number`, and
 strings, timestamps and base64-encoded binary values are `string` (a nil
 binary value remains nil). MySQL uses
 `JSON_CONTAINS` with the entire list for `&=` and one check per candidate
@@ -377,7 +384,7 @@ func (u *User) Orders() *mdd.Set[Order] {
 }
 ```
 
-The driver value contract uses `uint64` for IDs, `int64` for integers, `bool`,
+The driver value contract uses `int64` for IDs and integers, `bool`,
 `string`, `time.Time` in UTC with microsecond precision, `[]byte` for binary,
 `driver.File` for files, and
 decoded JSON values. Datetimes are truncated to microseconds before storage.
@@ -410,7 +417,7 @@ Both MDD and drivers can use this utility.
 Model and set operations return values directly and panic on failures. `Find`,
 `First`, `Last`, `FindBy` and `FindByID` return nil when no record matches;
 `MustFind` panics with `mdd.ErrNotFound`. `Get` returns a lazy object for any
-nonzero ID without checking the record; `Deleted` checks whether it exists.
+positive ID without checking the record; `Deleted` checks whether it exists.
 `Commit` panics on failure. `app.Execute` catches panics, rolls back open
 transactions, and returns the failure as an error to its caller.
 
@@ -897,13 +904,13 @@ the driver. `FindOrAddBy(name, val)` runs `FindOrAdd` with an additional equalit
 filter on the named field. Both methods perform a lookup followed by an insert
 when no record matches. Concurrent transactions can both miss the lookup.
 
-`Object.Set` accepts a model reference as an integer ID, a model instance,
+`Object.Set` accepts a model reference as a positive ID, a model instance,
 zero, or nil. Use a model instance of the referenced type from the current
 context. Setting a reference stores its ID without checking whether the
 target record exists. For an enum attribute, pass a registered value of the
 expected enum type from the same metadata configuration, or its integer ID.
 Named Go integer types are accepted as IDs. Zero means unset. When reading an
-enum attribute as a typed enum value, MDD resolves nonzero IDs against the
+enum attribute as a typed enum value, MDD resolves positive IDs against the
 configured enum. The same rules apply to reference and enum collections.
 
 A model method can then resolve a reference:

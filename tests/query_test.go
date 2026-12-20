@@ -20,7 +20,7 @@ func TestAttributeQueries(t *testing.T) {
 		bob := ctx.Users().Add().SetLogin("bob").SetType(nil)
 		base := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 
-		var placed []uint64
+		var placed []int64
 		for i := range 4 {
 			placed = append(placed, ctx.Orders().Add().SetUser(alice).SetTs(base.Add(time.Duration(i)*time.Hour)).SetStatus(Enums.Order.Status.Placed).ID())
 		}
@@ -30,10 +30,10 @@ func TestAttributeQueries(t *testing.T) {
 
 		wantOrders := append(slices.Clone(placed), draftID)
 		assertIDs(t, alice.Orders().IDs(), wantOrders)
-		assertIDs(t, bob.Orders().IDs(), []uint64{otherID, otherDraftID})
-		assertIDs(t, alice.RecentOrders().IDs(), []uint64{placed[3], placed[2], placed[1]})
+		assertIDs(t, bob.Orders().IDs(), []int64{otherID, otherDraftID})
+		assertIDs(t, alice.RecentOrders().IDs(), []int64{placed[3], placed[2], placed[1]})
 		assertIDs(t, alice.PreferredOrders().IDs(), placed)
-		assertIDs(t, bob.PreferredOrders().IDs(), []uint64{otherDraftID})
+		assertIDs(t, bob.PreferredOrders().IDs(), []int64{otherDraftID})
 		assertEqual(t, alice.Description(), "placed")
 		assertEqual(t, bob.Icon(), "")
 
@@ -58,17 +58,17 @@ func TestSetQuery(t *testing.T) {
 		draftID := ctx.Orders().Add().SetUser(alice).SetAmount(40).SetStatus(Enums.Order.Status.Draft).ID()
 
 		filtered := ctx.Orders().Filter("user", alice).Query("where(status=placed) order(amount desc) limit(1)")
-		assertIDs(t, filtered.IDs(), []uint64{orderID2})
-		assertIDs(t, mdd.NewQuery[Order](ctx, "from(orders) where(status=placed) order(amount)").IDs(), []uint64{orderID1, orderID2, orderID3})
-		assertIDs(t, ctx.Orders().Query("where(status={{QueryStatus}}) order(amount desc)").IDs(), []uint64{orderID3, orderID2, orderID1})
+		assertIDs(t, filtered.IDs(), []int64{orderID2})
+		assertIDs(t, mdd.NewQuery[Order](ctx, "from(orders) where(status=placed) order(amount)").IDs(), []int64{orderID1, orderID2, orderID3})
+		assertIDs(t, ctx.Orders().Query("where(status={{QueryStatus}}) order(amount desc)").IDs(), []int64{orderID3, orderID2, orderID1})
 		alice.SetName("draft")
-		assertIDs(t, ctx.Orders().Query("where(status={{QueryStatus}}) order(amount desc)").IDs(), []uint64{draftID})
-		assertIDs(t, ctx.Orders().SetOrder("user").SetLimit(1).Query("where(status=placed) order(amount desc) limit(3)").IDs(), []uint64{orderID2, orderID1, orderID3})
+		assertIDs(t, ctx.Orders().Query("where(status={{QueryStatus}}) order(amount desc)").IDs(), []int64{draftID})
+		assertIDs(t, ctx.Orders().SetOrder("user").SetLimit(1).Query("where(status=placed) order(amount desc) limit(3)").IDs(), []int64{orderID2, orderID1, orderID3})
 
 		// Reusing a cached expression must not reuse another set's filters or limit.
 		query := "where(status=placed) order(amount)"
-		assertIDs(t, ctx.Orders().Query(query).Filter("user", alice).SetLimit(1).IDs(), []uint64{orderID1})
-		assertIDs(t, ctx.Orders().Query(query).IDs(), []uint64{orderID1, orderID2, orderID3})
+		assertIDs(t, ctx.Orders().Query(query).Filter("user", alice).SetLimit(1).IDs(), []int64{orderID1})
+		assertIDs(t, ctx.Orders().Query(query).IDs(), []int64{orderID1, orderID2, orderID3})
 		assertEqual(t, ctx.Users().Query("where(id > 0)").Count(), int64(3))
 		assertEqual(t, ctx.Orders().Query("where(id > 0)").Count(), int64(4))
 	})
@@ -99,7 +99,7 @@ func TestSetQueryErrors(t *testing.T) {
 	}
 }
 
-func assertIDs(t *testing.T, got, want []uint64) {
+func assertIDs(t *testing.T, got, want []int64) {
 	t.Helper()
 	if !slices.Equal(got, want) {
 		t.Errorf("got IDs %v, want %v", got, want)
@@ -118,18 +118,18 @@ func TestCollectionQueries(t *testing.T) {
 		ctx.Orders().Add().SetUser(alice)
 		ctx.Orders().Add().SetUser(bob)
 
-		assertIDs(t, ctx.Users().Query("where(tags &= read, write)").IDs(), []uint64{alice.ID()})
-		assertIDs(t, ctx.Users().Query(`where(tags &= "quoted\"value")`).IDs(), []uint64{alice.ID()})
+		assertIDs(t, ctx.Users().Query("where(tags &= read, write)").IDs(), []int64{alice.ID()})
+		assertIDs(t, ctx.Users().Query(`where(tags &= "quoted\"value")`).IDs(), []int64{alice.ID()})
 		assertIDs(t, ctx.Users().Query("where(tags &= rea)").IDs(), nil)
-		assertIDs(t, ctx.Users().Query("where(permissions &= manage_users, manage_orders)").IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID()})
-		assertIDs(t, ctx.Users().Where("permissions", "&=", Enums.User.Permissions.ManageUsers, Enums.User.Permissions.ManageOrders).IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID()})
-		assertIDs(t, ctx.Users().Where("friends", "&=", manager).IDs(), []uint64{alice.ID()})
+		assertIDs(t, ctx.Users().Query("where(permissions &= manage_users, manage_orders)").IDs(), []int64{ctx.UserSuperAdmin().ID(), alice.ID()})
+		assertIDs(t, ctx.Users().Where("permissions", "&=", Enums.User.Permissions.ManageUsers, Enums.User.Permissions.ManageOrders).IDs(), []int64{ctx.UserSuperAdmin().ID(), alice.ID()})
+		assertIDs(t, ctx.Users().Where("friends", "&=", manager).IDs(), []int64{alice.ID()})
 		assertIDs(t, ctx.Orders().Query("where(user.tags &= read, write)").IDs(), alice.Orders().IDs())
-		assertIDs(t, ctx.Users().Query("where(permissions |= manage_orders, manage_users)").IDs(), []uint64{ctx.UserSuperAdmin().ID(), alice.ID(), bob.ID()})
-		assertIDs(t, ctx.Users().WhereContainsAny("friends", bob, manager).IDs(), []uint64{alice.ID()})
+		assertIDs(t, ctx.Users().Query("where(permissions |= manage_orders, manage_users)").IDs(), []int64{ctx.UserSuperAdmin().ID(), alice.ID(), bob.ID()})
+		assertIDs(t, ctx.Users().WhereContainsAny("friends", bob, manager).IDs(), []int64{alice.ID()})
 		assertIDs(t, ctx.Orders().Query("where(user.tags |= bread, write) where(user.login = bob)").IDs(), bob.Orders().IDs())
-		assertIDs(t, ctx.Users().Query("where(login = alice, bob)").IDs(), []uint64{alice.ID(), bob.ID()})
-		assertIDs(t, mdd.AttrSet[User](alice, "authorized_users").IDs(), []uint64{alice.ID(), ctx.UserSuperAdmin().ID()})
+		assertIDs(t, ctx.Users().Query("where(login = alice, bob)").IDs(), []int64{alice.ID(), bob.ID()})
+		assertIDs(t, mdd.AttrSet[User](alice, "authorized_users").IDs(), []int64{alice.ID(), ctx.UserSuperAdmin().ID()})
 	})
 	if err != nil {
 		t.Fatal(err)

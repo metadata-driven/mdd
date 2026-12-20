@@ -15,7 +15,7 @@ import (
 	"github.com/metadata-driven/mdd/driver/internal/query"
 )
 
-func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error {
+func (t *transaction) Fetch(q *driver.Query, fn func(int64, []any) error) error {
 	if q == nil || fn == nil {
 		return fmt.Errorf("mem: query and callback are required")
 	}
@@ -122,13 +122,13 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error
 		}
 		filters[i].values = values
 	}
-	sourceRows := make([]map[uint64]driver.DataObject, len(plan.Sources))
+	sourceRows := make([]map[int64]driver.DataObject, len(plan.Sources))
 	for i, source := range plan.Sources {
 		sourceRows[i] = t.state.Tables[source.Table.Name]
 	}
 	rows := sourceRows[0]
-	var sourceRow func(uint64, int) (uint64, driver.DataObject, error)
-	sourceRow = func(id uint64, source int) (uint64, driver.DataObject, error) {
+	var sourceRow func(int64, int) (int64, driver.DataObject, error)
+	sourceRow = func(id int64, source int) (int64, driver.DataObject, error) {
 		if source == 0 {
 			return id, rows[id], nil
 		}
@@ -144,13 +144,13 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error
 		if reference == nil {
 			return 0, nil, nil
 		}
-		targetID, ok := reference.(uint64)
+		targetID, ok := reference.(int64)
 		if !ok {
 			return 0, nil, fmt.Errorf("mem: invalid join ID %v in %s", reference, join.Key)
 		}
 		return targetID, sourceRows[source][targetID], nil
 	}
-	value := func(id uint64, col query.Column) (any, error) {
+	value := func(id int64, col query.Column) (any, error) {
 		joinedID, row, err := sourceRow(id, col.Source)
 		if err != nil || row == nil {
 			return nil, err
@@ -160,7 +160,7 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error
 		}
 		return row[col.Name], nil
 	}
-	compareRows := func(leftID, rightID uint64) (int, error) {
+	compareRows := func(leftID, rightID int64) (int, error) {
 		for i, column := range orderColumns {
 			left, err := value(leftID, column)
 			if err != nil {
@@ -189,7 +189,7 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error
 	if q.Cursor != 0 && rows[q.Cursor] == nil {
 		return fmt.Errorf("mem: cursor record %d does not exist", q.Cursor)
 	}
-	var ids []uint64
+	var ids []int64
 	for id := range rows {
 		if err = t.check(); err != nil {
 			return err
@@ -335,13 +335,7 @@ func compare(a, b any, typ driver.DataType) (int, error) {
 	}
 	switch typ {
 	case driver.TypeID, driver.TypeInteger, driver.TypeDecimal:
-		if typ == driver.TypeID {
-			if x, ok := a.(uint64); ok {
-				if y, ok := b.(uint64); ok {
-					return cmp.Compare(x, y), nil
-				}
-			}
-		} else if typ == driver.TypeInteger {
+		if typ != driver.TypeDecimal {
 			if x, ok := a.(int64); ok {
 				if y, ok := b.(int64); ok {
 					return cmp.Compare(x, y), nil

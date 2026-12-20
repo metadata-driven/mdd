@@ -12,7 +12,7 @@ type Query struct {
 	Extra   any           `json:"extra,omitempty"`
 
 	// Cursor is the ID to resume after in query order. Zero starts at the beginning.
-	Cursor uint64 `json:"cursor,omitempty"`
+	Cursor int64 `json:"cursor,omitempty"`
 
 	// SQLFilters adds native SQL predicates to a structured Fetch query.
 	SQLFilters []SQLExpression `json:"sql_filters,omitempty"`
@@ -43,14 +43,14 @@ type QueryOrder struct {
 
 // QueryFilter compares a field with values. Filters apply after the left joins,
 // so comparisons against a missing joined record do not match.
-// Values supplied by MDD use uint64 for IDs, int64 for integers, bool, string,
+// Values supplied by MDD use int64 for IDs and integers, bool, string,
 // time.Time for datetimes, and []byte for binary and file fields. Decimal
 // fields use decimal strings. JSON values use decoded JSON representations;
 // support for JSON filters depends on the driver and operator. File filter
 // inputs are read into bytes before reaching the driver.
 //
 // OpContainsAll and OpContainsAny require a JSON array column and at least one scalar value.
-// MDD supplies uint64 for references and IDs, int64 for integers, json.Number
+// MDD supplies int64 for references, IDs and integers, json.Number
 // for decimals, and string for strings, RFC3339 datetimes, and base64 binary data.
 // A nil binary element is represented by nil.
 // Callers constructing driver queries should use normalized values. Drivers

@@ -3,7 +3,6 @@ package meta
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"reflect"
 	"strings"
 	"unicode"
@@ -26,9 +25,9 @@ type node struct {
 	description   string
 	icon          string
 	options       js.Object
-	id            uint64
+	id            int64
 	itemData      js.Object
-	itemsByID     map[uint64]*node
+	itemsByID     map[int64]*node
 	conn          string
 	lookupQuery   string
 	unit          string
@@ -105,7 +104,7 @@ func (o *node) Required() bool      { return o.required }
 func (o *node) DefaultValue() any   { return o.raw["default_value"] }
 func (o *node) Data() js.Object     { return o.itemData }
 
-func (o *node) ID() uint64 {
+func (o *node) ID() int64 {
 	// ID-based conversions can receive any node through a Go interface.
 	if o.kind != KindPredefinedItem && o.kind != KindEnumItem {
 		panic(fmt.Errorf("meta: %q has no item ID", o.path))
@@ -507,7 +506,7 @@ func (o *node) Item(name string) EnumItem {
 	return nil
 }
 
-func (o *node) ItemByID(id uint64) EnumItem {
+func (o *node) ItemByID(id int64) EnumItem {
 	if item := o.itemsByID[id]; item != nil {
 		return item
 	}
@@ -516,18 +515,19 @@ func (o *node) ItemByID(id uint64) EnumItem {
 
 func declaredItems[T Node](o *node) []T {
 	items := declarations[T](o, "items")
-	byID := make(map[uint64]*node, len(items))
+	byID := make(map[int64]*node, len(items))
 	for i, item := range items {
 		entry := Node(item).(*node)
-		id := uint64(i + 1)
+		id := int64(i + 1)
 		if raw, explicit := entry.raw["id"]; explicit {
 			if raw == nil {
 				panic(fmt.Errorf("%s.id must not be null", entry.Path()))
 			}
-			if !validationInteger(raw, false) {
-				panic(fmt.Errorf("%s.id must be an unsigned integer no greater than %d", entry.Path(), uint64(math.MaxInt64)))
+			var ok bool
+			id, ok = integerValue(raw)
+			if !ok || id <= 0 {
+				panic(fmt.Errorf("%s.id must be a positive integer", entry.Path()))
 			}
-			id = reflect.ValueOf(raw).Convert(reflect.TypeFor[uint64]()).Uint()
 		}
 		if previous, ok := byID[id]; ok {
 			panic(fmt.Errorf("%s and %s have duplicate item id %d", previous.Path(), entry.Path(), id))

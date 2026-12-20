@@ -17,11 +17,13 @@ import (
 )
 
 func testSchema(path string) *driver.Database {
-	return &driver.Database{Connection: path, Tables: []*driver.Table{{Name: "users", Columns: []*driver.Column{
+	db := &driver.Database{Connection: path, Tables: []*driver.Table{{Name: "users", Columns: []*driver.Column{
 		{Name: "name", Type: driver.TypeString}, {Name: "active", Type: driver.TypeBoolean},
 		{Name: "age", Type: driver.TypeInteger}, {Name: "balance", Type: driver.TypeDecimal, Precision: 20, Scale: 6},
 		{Name: "friend", Type: driver.TypeID}, {Name: "ava", Type: driver.TypeFile}, {Name: "data", Type: driver.TypeJSON},
 	}}}}
+	db.TableByName("")
+	return db
 }
 
 func open(t *testing.T, schema *driver.Database) driver.Connection {
@@ -55,7 +57,7 @@ func TestFileDrivers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			values := driver.DataObject{"name": "Alice", "active": true, "age": int64(16), "balance": "12345678901234.123456", "friend": uint64(99), "ava": []byte{0, 255, 1}, "data": map[string]any{"nested": []any{"text", true}}}
+			values := driver.DataObject{"name": "Alice", "active": true, "age": int64(16), "balance": "12345678901234.123456", "friend": int64(99), "ava": []byte{0, 255, 1}, "data": map[string]any{"nested": []any{"text", true}}}
 			if _, err = x.Set("users", id, values); err != nil {
 				t.Fatal(err)
 			}

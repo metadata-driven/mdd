@@ -14,7 +14,7 @@ type Query struct {
 	Where  []Condition `json:"where,omitempty"`
 	Order  []Order     `json:"order,omitempty"`
 	Limit  int64       `json:"limit,omitempty"`
-	Cursor uint64      `json:"cursor,omitempty"`
+	Cursor int64       `json:"cursor,omitempty"`
 }
 
 type Field string

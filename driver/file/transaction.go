@@ -27,7 +27,7 @@ type transaction struct {
 
 type recordKey struct {
 	table string
-	id    uint64
+	id    int64
 }
 
 type fileKey struct {
@@ -130,7 +130,7 @@ func (t *transaction) Rollback() {
 	}
 }
 
-func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
+func (t *transaction) Get(table string, id int64) (driver.DataObject, error) {
 	if err := t.check(); err != nil {
 		return nil, err
 	}
@@ -151,7 +151,7 @@ func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 	return row, nil
 }
 
-func (t *transaction) Set(table string, id uint64, values driver.DataObject) (uint64, error) {
+func (t *transaction) Set(table string, id int64, values driver.DataObject) (int64, error) {
 	if err := t.check(); err != nil {
 		return 0, err
 	}
@@ -217,7 +217,7 @@ func (t *transaction) Set(table string, id uint64, values driver.DataObject) (ui
 	return id, nil
 }
 
-func (t *transaction) Increment(table string, id uint64, values driver.DataObject) error {
+func (t *transaction) Increment(table string, id int64, values driver.DataObject) error {
 	if err := t.check(); err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func (t *transaction) Increment(table string, id uint64, values driver.DataObjec
 	return err
 }
 
-func (t *transaction) Delete(table string, id uint64) error {
+func (t *transaction) Delete(table string, id int64) error {
 	if err := t.check(); err != nil {
 		return err
 	}
@@ -261,7 +261,7 @@ func (t *transaction) Delete(table string, id uint64) error {
 	return nil
 }
 
-func (t *transaction) getFile(table string, id uint64, attr string) (driver.File, error) {
+func (t *transaction) getFile(table string, id int64, attr string) (driver.File, error) {
 	path := t.filePath(fileKey{recordKey{table, id}, attr})
 	if path == "" {
 		return nil, nil
@@ -278,7 +278,7 @@ func (t *transaction) getFile(table string, id uint64, attr string) (driver.File
 	}), nil
 }
 
-func (t *transaction) openFile(table string, id uint64, attr string) (io.ReadCloser, error) {
+func (t *transaction) openFile(table string, id int64, attr string) (io.ReadCloser, error) {
 	if err := t.check(); err != nil {
 		return nil, err
 	}

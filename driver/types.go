@@ -1,9 +1,6 @@
 package driver
 
-import (
-	"math"
-	"time"
-)
+import "time"
 
 // Decimal is an exact decimal value in base-10 notation.
 type Decimal = string
@@ -15,18 +12,15 @@ type Time = time.Time
 type JSON = any
 
 // DataType identifies a database-independent column type. Values exchanged with
-// drivers use uint64 for IDs, bool for booleans, int64 for integers, Decimal
+// drivers use int64 for IDs and integers, bool for booleans, Decimal
 // for decimals, Time for timestamps, string for text, []byte for binary data,
 // and File for file data. An absent binary, file, or JSON value is nil. JSON
 // values are decoded Go JSON values: nil, bool, string, json.Number, []any, or
 // map[string]any.
 type DataType int
 
-// MaxID is the largest record ID, reference or cursor supported by any driver.
-const MaxID = math.MaxInt64
-
 const (
-	// TypeID is a record identifier or reference in the range 0..MaxID.
+	// TypeID is a positive record identifier or a reference. Zero means unset.
 	TypeID DataType = iota
 	// TypeBoolean is a Boolean value.
 	TypeBoolean

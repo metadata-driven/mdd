@@ -16,7 +16,7 @@ import (
 // Result holds query rows with the underlying SQL rows closed.
 type Result struct {
 	plan *query.Plan
-	ids  []uint64
+	ids  []int64
 	raw  [][]any
 }
 
@@ -25,7 +25,7 @@ func ReadRows(rows *sql.Rows, p *query.Plan) (*Result, error) {
 	defer rows.Close()
 	result := &Result{plan: p}
 	width := len(p.Fields)
-	var id uint64
+	var id int64
 	values := make([]any, width)
 	dest := make([]any, 1+width)
 	dest[0] = &id
@@ -36,8 +36,8 @@ func ReadRows(rows *sql.Rows, p *query.Plan) (*Result, error) {
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
-		if id == 0 {
-			return nil, errors.New("SQL query returned a zero ID")
+		if id <= 0 {
+			return nil, driver.ErrInvalidID
 		}
 		result.ids = append(result.ids, id)
 		if width != 0 {
@@ -48,7 +48,7 @@ func ReadRows(rows *sql.Rows, p *query.Plan) (*Result, error) {
 }
 
 // Deliver decodes columns and invokes fn for each row.
-func (r *Result) Deliver(decode func(string, *driver.Column, any) (any, error), fn func(uint64, []any) error) error {
+func (r *Result) Deliver(decode func(string, *driver.Column, any) (any, error), fn func(int64, []any) error) error {
 	fields := r.plan.Fields
 	for i, id := range r.ids {
 		var data []any

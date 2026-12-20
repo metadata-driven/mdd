@@ -36,7 +36,7 @@ func TestParseExample(t *testing.T) {
 	assertEqual(t, q.Order[0].Desc, false)
 	assertEqual(t, q.Order[1].Desc, true)
 	assertEqual(t, q.Limit, int64(100))
-	assertEqual(t, q.Cursor, uint64(200))
+	assertEqual(t, q.Cursor, int64(200))
 }
 
 func TestCommentsInsideDirectivesAndStrings(t *testing.T) {
@@ -103,7 +103,7 @@ func TestMaxCursor(t *testing.T) {
 	const src = `from(users) cursor(9223372036854775807)`
 	q, err := Parse(src)
 	require(t, err == nil, "Parse returned an error: ", err)
-	assertEqual(t, q.Cursor, uint64(math.MaxInt64))
+	assertEqual(t, q.Cursor, int64(math.MaxInt64))
 	assertEqual(t, q.String(), src)
 }
 

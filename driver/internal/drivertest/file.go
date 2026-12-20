@@ -34,6 +34,7 @@ func FileAndBinaryTransactions(t *testing.T, connection, table string, opts File
 			{Name: "null_value", Type: driver.TypeFile},
 		},
 	}}}
+	schema.TableByName("")
 	conn, err := driver.NewConnection(schema)
 	if err != nil {
 		t.Fatal(err)

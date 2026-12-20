@@ -40,7 +40,7 @@ func Open(schema *driver.Database, codec Codec) (driver.Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	snapshot := &mem.Snapshot{Tables: map[string]map[uint64]driver.DataObject{}, Sequences: map[string]uint64{}}
+	snapshot := &mem.Snapshot{Tables: map[string]map[int64]driver.DataObject{}, Sequences: map[string]int64{}}
 	content, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("filedb: read %q: %w", path, err)
@@ -172,15 +172,15 @@ func decode(schema *driver.Database, document map[string]any, snapshot *mem.Snap
 		if !ok {
 			return fmt.Errorf("table %s must be an array", name)
 		}
-		rows := map[uint64]driver.DataObject{}
+		rows := map[int64]driver.DataObject{}
 		snapshot.Tables[name] = rows
 		for _, v := range records {
 			record, ok := v.(map[string]any)
 			if !ok {
 				return fmt.Errorf("table %s: record must be an object", name)
 			}
-			id, err := strconv.ParseUint(fmt.Sprint(record["id"]), 10, 63)
-			if err != nil || id == 0 {
+			id, err := strconv.ParseInt(fmt.Sprint(record["id"]), 10, 64)
+			if err != nil || id <= 0 {
 				return fmt.Errorf("table %s: invalid id %v", name, record["id"])
 			}
 			if _, exists := rows[id]; exists {
@@ -213,7 +213,7 @@ func encode(schema *driver.Database, snapshot *mem.Snapshot) (map[string]any, er
 	doc := map[string]any{}
 	for name, rows := range snapshot.Tables {
 		table := schema.TableByName(name)
-		ids := make([]uint64, 0, len(rows))
+		ids := make([]int64, 0, len(rows))
 		for id := range rows {
 			ids = append(ids, id)
 		}

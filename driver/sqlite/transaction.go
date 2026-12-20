@@ -30,7 +30,7 @@ var _ driver.SQLTransaction = (*transaction)(nil)
 func (t *transaction) Commit() error { return lockError(t.tx.Commit()) }
 func (t *transaction) Rollback()     { _ = t.tx.Rollback() }
 
-func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
+func (t *transaction) Get(table string, id int64) (driver.DataObject, error) {
 	tab, err := t.table(table, id)
 	if err != nil {
 		return nil, err
@@ -69,14 +69,14 @@ func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 	return out, nil
 }
 
-func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint64, error) {
+func (t *transaction) Set(table string, id int64, data driver.DataObject) (int64, error) {
 	tab, err := t.table(table, id)
 	if err != nil {
 		return 0, err
 	}
 	var columns, placeholders, updates []string
 	var args, updateArgs []any
-	if id != 0 {
+	if id > 0 {
 		columns = append(columns, "id")
 		placeholders = append(placeholders, "?")
 		args = append(args, id)
@@ -96,7 +96,7 @@ func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint
 		updates = append(updates, quote(name)+"=?")
 		updateArgs = append(updateArgs, value)
 	}
-	if id != 0 {
+	if id > 0 {
 		if len(updates) == 0 {
 			updates = append(updates, "id=id")
 		}
@@ -124,16 +124,12 @@ func (t *transaction) Set(table string, id uint64, data driver.DataObject) (uint
 		return 0, writeError(err)
 	}
 	if id == 0 {
-		generated, err := result.LastInsertId()
-		if err != nil {
-			return 0, err
-		}
-		return uint64(generated), nil
+		return result.LastInsertId()
 	}
 	return id, nil
 }
 
-func (t *transaction) Increment(table string, id uint64, data driver.DataObject) error {
+func (t *transaction) Increment(table string, id int64, data driver.DataObject) error {
 	tab, err := t.table(table, id)
 	if err != nil {
 		return err
@@ -166,7 +162,7 @@ func (t *transaction) Increment(table string, id uint64, data driver.DataObject)
 	return lockError(err)
 }
 
-func (t *transaction) Delete(table string, id uint64) error {
+func (t *transaction) Delete(table string, id int64) error {
 	if _, err := t.table(table, id); err != nil {
 		return err
 	}
@@ -174,9 +170,9 @@ func (t *transaction) Delete(table string, id uint64) error {
 	return lockError(err)
 }
 
-func (t *transaction) table(name string, id uint64) (*driver.Table, error) {
-	if id > driver.MaxID {
-		return nil, driver.ErrIDOutOfRange
+func (t *transaction) table(name string, id int64) (*driver.Table, error) {
+	if id < 0 {
+		return nil, driver.ErrInvalidID
 	}
 	tab := t.c.schema.TableByName(name)
 	if tab == nil {
@@ -191,7 +187,7 @@ func (t *transaction) readColumn(table string, col *driver.Column, value any) (a
 	}
 	switch col.Type {
 	case driver.TypeFile:
-		id := uint64(value.(int64))
+		id := value.(int64)
 		return driver.NewFile(func() (io.ReadCloser, error) {
 			return t.readFile(table, id, col.Name)
 		}), nil
@@ -252,7 +248,7 @@ func decimalArgument(v any) (float64, error) {
 	return n, nil
 }
 
-func (t *transaction) readFile(table string, id uint64, field string) (io.ReadCloser, error) {
+func (t *transaction) readFile(table string, id int64, field string) (io.ReadCloser, error) {
 	var data []byte
 	var size sql.NullInt64
 	column := quote(field)

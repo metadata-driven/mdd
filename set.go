@@ -31,11 +31,11 @@ func (s *Set[T]) Model() meta.Model {
 	return s.objectSet().Model()
 }
 
-func (s *Set[T]) Get(id uint64) *T {
+func (s *Set[T]) Get(id int64) *T {
 	return typedObject[T](s.objectSet().get(id))
 }
 
-func (s *Set[T]) GetObject(id uint64) any {
+func (s *Set[T]) GetObject(id int64) any {
 	obj := s.Get(id)
 	if obj == nil {
 		return nil
@@ -52,7 +52,7 @@ func (s *Set[T]) Delete() {
 	s.objectSet().Delete()
 }
 
-func (s *Set[T]) IDs() []uint64 {
+func (s *Set[T]) IDs() []int64 {
 	return s.objectSet().IDs()
 }
 
@@ -121,7 +121,7 @@ func (s *Set[T]) Limit() int64 {
 }
 
 // SetCursor resumes the query after id in query order. Zero starts at the beginning.
-func (s *Set[T]) SetCursor(id uint64) *Set[T] {
+func (s *Set[T]) SetCursor(id int64) *Set[T] {
 	s.objectSet().SetCursor(id)
 	return s
 }

@@ -482,9 +482,10 @@ model. The name `id` is reserved in `attrs`. Queries, templates, and
 indexes can use the generated attribute. Model references store the target
 record's ID.
 
-All IDs, including references, enum items, and predefined model items, have
-an inclusive maximum of `0x7fffffffffffffff` (`9223372036854775807`). Record IDs
-start at one. Zero represents an unset reference.
+IDs use signed 64-bit integers (`int64` in Go). Stored records, predefined
+model items and enum items have positive IDs. Zero identifies a new record
+before the driver assigns its ID and represents an unset reference.
+Negative IDs are invalid.
 
 ## Attributes
 
@@ -693,7 +694,7 @@ enum uses its path, for example `set<user.type>`.
 
 | Type | Meaning |
 | --- | --- |
-| `id` | Integer from `0` through `9223372036854775807`. |
+| `id` | Non-negative signed 64-bit integer. Zero means unset. |
 | `bool` | Boolean value. |
 | `int` | Signed integer. |
 | `number` | Exact numeric value with provider defaults. |
@@ -862,15 +863,15 @@ If `id` is omitted, normalization assigns the item's one-based position in its
 own sequence. The first item receives `1`, the second receives `2`, and so on.
 
 ```text
-effective_id(items[i]) = items[i].id if present, otherwise uint64(i + 1)
+effective_id(items[i]) = items[i].id if present, otherwise int64(i + 1)
 ```
 
 An explicit ID does not affect the positional IDs of other items, and the
 normalizer never searches for the next unused value. It validates uniqueness
 after every effective ID has been calculated.
 
-`name` and an explicit `id` are literal values. An explicit `id` must be
-non-null. Effective IDs must be unique in their immediate `items` scope, even
+`name` and an explicit `id` are literal values. An explicit `id` must be a
+positive integer. Effective IDs must be unique in their `items` scope, even
 when explicit and derived IDs are mixed. An item name must be unique among
 children that share the same flattened metadata scope.
 
@@ -892,7 +893,7 @@ ID even when the raw YAML omitted the `id` key.
 In Go, `Model.Predefined()` returns `[]meta.PredefinedItem` in declaration
 order. Each record has kind `KindPredefinedItem` and exposes its fields
 through `Data()`. `Enum.Items()` returns `[]meta.EnumItem` in declaration order.
-Each enum value has kind `KindEnumItem`. Both expose `ID() uint64`. Use
+Each enum value has kind `KindEnumItem`. Both expose `ID() int64`. Use
 `Kind()` to distinguish the two when working with a generic metadata node.
 
 ## Enumerations

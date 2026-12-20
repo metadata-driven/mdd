@@ -348,7 +348,7 @@ models:
           options: [compact, expanded]
     items:
       - name: welcome
-        id: 0
+        id: 1
         data:
           body: Hello
 `)
@@ -357,7 +357,7 @@ models:
 	assertEqual(t, rawValue(body, "widget.name").String(), "textarea")
 	assertEqual(t, rawValue(body, "widget.options.1").String(), "expanded")
 	assertEqual(t, body.Type().Length, 100)
-	assertEqual(t, cfg.Lookup("note.welcome").(PredefinedItem).ID(), uint64(0))
+	assertEqual(t, cfg.Lookup("note.welcome").(PredefinedItem).ID(), int64(1))
 }
 
 func TestParseYAMLNamedEnums(t *testing.T) {
@@ -401,8 +401,8 @@ enums:
 	assertSameNode(t, status.Parent(), cfg)
 	assertSameNode(t, cfg.Type("status"), status)
 	assertNames(t, status.Items(), "created", "done")
-	assertEqual(t, status.Items()[0].ID(), uint64(1))
-	assertEqual(t, status.Items()[1].ID(), uint64(10))
+	assertEqual(t, status.Items()[0].ID(), int64(1))
+	assertEqual(t, status.Items()[1].ID(), int64(10))
 	assertSameNode(t, cfg.EnumItem("status.done"), status.Items()[1])
 	assertSameNode(t, cfg.Attr("order.status").Type().Enum, status)
 	history := cfg.Attr("order.history").Type()

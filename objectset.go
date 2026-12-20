@@ -99,21 +99,21 @@ func newObjectSet(ctx *Context, tab *metaTable) ObjectSet {
 	return ObjectSet{ctx: ctx, tab: tab, query: &driver.Query{Table: tab.Table.Name}}
 }
 
-func (s *ObjectSet) Get(id uint64) Object {
+func (s *ObjectSet) Get(id int64) Object {
 	return s.get(id).modelObject()
 }
 
-func (s *ObjectSet) get(id uint64) *object {
+func (s *ObjectSet) get(id int64) *object {
 	if s == nil {
 		return nil
 	}
-	if id == 0 {
-		panic("invalid id")
+	if id <= 0 {
+		panic(driver.ErrInvalidID)
 	}
 	return s.ctx.newObject(s.tab, id)
 }
 
-func (s *ObjectSet) GetObject(id uint64) any {
+func (s *ObjectSet) GetObject(id int64) any {
 	return s.Get(id)
 }
 
@@ -128,11 +128,11 @@ func (s *ObjectSet) add() *object {
 	return s.ctx.newObject(s.tab, 0)
 }
 
-func (s *ObjectSet) objectByID(id uint64) *object {
-	if s == nil || id == 0 {
+func (s *ObjectSet) objectByID(id int64) *object {
+	if id == 0 {
 		return nil
 	}
-	return s.ctx.newObject(s.tab, id)
+	return s.get(id)
 }
 
 // Delete removes the objects selected by the current query.
@@ -158,7 +158,7 @@ func (s *ObjectSet) copyQuery() *driver.Query {
 	return &q
 }
 
-func (s *ObjectSet) IDs() []uint64 {
+func (s *ObjectSet) IDs() []int64 {
 	return slices.Collect(s.seqIDs())
 }
 
@@ -172,17 +172,17 @@ func (s *ObjectSet) AllFiltered(match func(Object) bool) iter.Seq[Object] {
 	return filterSeq(s.All(), match)
 }
 
-func (s *ObjectSet) seqIDs() iter.Seq[uint64] {
+func (s *ObjectSet) seqIDs() iter.Seq[int64] {
 	if s == nil {
-		return func(func(uint64) bool) {}
+		return func(func(int64) bool) {}
 	}
 	rawSQL := s.rawSQL
 	var query *driver.Query
 	if rawSQL == nil {
 		query = s.copyQuery()
 	}
-	return func(yield func(uint64) bool) {
-		s.ctx.txFetch(s.tab, query, rawSQL, func(id uint64, _ []any) error {
+	return func(yield func(int64) bool) {
+		s.ctx.txFetch(s.tab, query, rawSQL, func(id int64, _ []any) error {
 			if !yield(id) {
 				return driver.ErrBreak
 			}
@@ -290,12 +290,12 @@ func (s *ObjectSet) Limit() int64 {
 }
 
 // SetCursor resumes the query after id in query order. Zero starts at the beginning.
-func (s *ObjectSet) SetCursor(id uint64) *ObjectSet {
+func (s *ObjectSet) SetCursor(id int64) *ObjectSet {
 	if s == nil {
 		return nil
 	}
-	if id > driver.MaxID {
-		panic(driver.ErrIDOutOfRange)
+	if id < 0 {
+		panic(driver.ErrInvalidID)
 	}
 	s.query.Cursor = id
 	return s
@@ -368,7 +368,7 @@ func (s *ObjectSet) last() *object {
 	if s == nil {
 		return nil
 	}
-	var lastID uint64
+	var lastID int64
 	for id := range s.seqIDs() {
 		lastID = id
 	}
@@ -443,10 +443,10 @@ func (s *ObjectSet) withFilter(name string, value any) *ObjectSet {
 	return set.Filter(name, value)
 }
 
-func (s *ObjectSet) firstID() (result uint64) {
+func (s *ObjectSet) firstID() (result int64) {
 	query := *s.query
 	query.Limit = 1
-	s.ctx.txFetch(s.tab, &query, s.rawSQL, func(id uint64, _ []any) error {
+	s.ctx.txFetch(s.tab, &query, s.rawSQL, func(id int64, _ []any) error {
 		result = id
 		return driver.ErrBreak
 	})

@@ -248,7 +248,7 @@ type User struct{ mdd.Object }
 var _ = mdd.RegisterModel[User](Meta, "user")
 
 func (u *User) Context() *Context       { return mdd.Ctx[Context](u) }
-func (u *User) ID() uint64              { return mdd.ID(u) }
+func (u *User) ID() int64               { return mdd.ID(u) }
 func (u *User) Login() string           { return mdd.Attr[string](u, "login") }
 func (u *User) Name() string            { return mdd.Attr[string](u, "name") }
 func (u *User) Avatar() mdd.File        { return mdd.Attr[mdd.File](u, "ava") }
@@ -360,7 +360,7 @@ and rollbacks.
 
 ## Models and metadata
 
-Embed `mdd.Object` in model types and use `mdd.Attr[T]` and `mdd.SetAttr` to implement accessors. `mdd.Ctx[Context]` gives a model its typed application context, and `mdd.ID` provides a nil-safe ID helper for a model pointer. Setters return the model, allowing calls to be chained.
+Embed `mdd.Object` in model types and use `mdd.Attr[T]` and `mdd.SetAttr` to implement accessors. `mdd.Ctx[Context]` gives a model its typed application context, and `mdd.ID` returns an `int64` and accepts a nil model pointer. Stored IDs are positive. Zero represents a new record or an unset reference. Setters return the model, allowing calls to be chained.
 
 Enum attributes use `mdd.EnumItem` and `[]mdd.EnumItem`. The generator exposes
 root enums under `Enums` and model-scoped enums under their model name,

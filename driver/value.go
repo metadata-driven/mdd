@@ -15,12 +15,10 @@ import (
 // DefaultValue returns the stored value for an unset column.
 func DefaultValue(typ DataType) any {
 	switch typ {
-	case TypeID:
-		return uint64(0)
+	case TypeID, TypeInteger:
+		return int64(0)
 	case TypeBoolean:
 		return false
-	case TypeInteger:
-		return int64(0)
 	case TypeDecimal:
 		return "0"
 	case TypeDatetime:
@@ -151,9 +149,7 @@ func castCollection(value any, typ DataType) any {
 		} else if item != nil || typ == TypeID || typ == TypeDatetime {
 			item = castScalar(item, typ)
 			switch typ {
-			case TypeID:
-				item = json.Number(strconv.FormatUint(item.(uint64), 10))
-			case TypeInteger:
+			case TypeID, TypeInteger:
 				item = json.Number(strconv.FormatInt(item.(int64), 10))
 			case TypeDecimal:
 				item = json.Number(item.(string))
@@ -189,39 +185,8 @@ func castScalar(value any, typ DataType) any {
 		}
 		return id
 	case TypeInteger:
-		switch v := value.(type) {
-		case int64:
-			return v
-		case int:
-			return int64(v)
-		case int32:
-			return int64(v)
-		case int16:
-			return int64(v)
-		case int8:
-			return int64(v)
-		case uint64:
-			if v <= math.MaxInt64 {
-				return int64(v)
-			}
-		case uint:
-			if uint64(v) <= math.MaxInt64 {
-				return int64(v)
-			}
-		case uint32:
-			return int64(v)
-		case uint16:
-			return int64(v)
-		case uint8:
-			return int64(v)
-		case string:
-			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-				return n
-			}
-		case json.Number:
-			if n, err := v.Int64(); err == nil {
-				return n
-			}
+		if n, ok := integerValue(value); ok {
+			return n
 		}
 	case TypeBoolean:
 		if v, ok := value.(bool); ok {
@@ -321,32 +286,38 @@ func castScalar(value any, typ DataType) any {
 	panic(fmt.Errorf("driver: cannot cast %T to data type %d", value, typ))
 }
 
-func normalizeID(value any) (uint64, error) {
-	var id uint64
-	switch v := value.(type) {
-	case uint64:
-		id = v
-	case interface{ ID() uint64 }:
-		id = v.ID()
-	case string:
-		return strconv.ParseUint(v, 10, 63)
-	case json.Number:
-		return strconv.ParseUint(string(v), 10, 63)
-	default:
-		n := reflect.ValueOf(value)
-		switch n.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			id = uint64(n.Int())
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			id = n.Uint()
-		default:
-			return 0, fmt.Errorf("driver: cannot cast %T to ID", value)
-		}
+func normalizeID(value any) (int64, error) {
+	if item, ok := value.(interface{ ID() int64 }); ok {
+		value = item.ID()
 	}
-	if id > MaxID {
-		return 0, ErrIDOutOfRange
+	id, ok := integerValue(value)
+	if !ok || id < 0 {
+		return 0, ErrInvalidID
 	}
 	return id, nil
+}
+
+func integerValue(value any) (int64, bool) {
+	switch v := value.(type) {
+	case int64:
+		return v, true
+	case int:
+		return int64(v), true
+	case string:
+		n, err := strconv.ParseInt(v, 10, 64)
+		return n, err == nil
+	case json.Number:
+		n, err := v.Int64()
+		return n, err == nil
+	}
+	n := reflect.ValueOf(value)
+	if n.CanInt() {
+		return n.Int(), true
+	}
+	if n.CanUint() && n.Uint() <= math.MaxInt64 {
+		return int64(n.Uint()), true
+	}
+	return 0, false
 }
 
 func isNil(value any) bool {

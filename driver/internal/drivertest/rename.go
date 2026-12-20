@@ -10,16 +10,18 @@ import (
 // StorageRenames exercises the rename contract on a persistent connection.
 func StorageRenames(t *testing.T, connection, oldTable, newTable string) {
 	t.Helper()
-	schema := func(table, previous, label, oldLabel, file, oldFile string) *driver.Database {
-		return &driver.Database{Connection: connection, Tables: []*driver.Table{{
+	schema := func(table, previous, label, oldLabel, file, oldFile string, extra ...*driver.Column) *driver.Database {
+		d := &driver.Database{Connection: connection, Tables: []*driver.Table{{
 			Name: table, PreviousName: previous,
 			Columns: []*driver.Column{
 				{Name: label, PreviousName: oldLabel, Type: driver.TypeString, Length: 64},
 				{Name: file, PreviousName: oldFile, Type: driver.TypeFile},
-				{Name: "other_name", Type: driver.TypeString, Length: 64},
 			},
 			Indexes: []*driver.Index{{Name: "by_name", Type: driver.IndexTypeUnique, Columns: []string{label}}},
 		}}}
+		d.Tables[0].Columns = append(d.Tables[0].Columns, extra...)
+		d.TableByName("")
+		return d
 	}
 	open := func(schema *driver.Database) driver.Connection {
 		t.Helper()
@@ -29,7 +31,7 @@ func StorageRenames(t *testing.T, connection, oldTable, newTable string) {
 		}
 		return conn
 	}
-	insert := func(conn driver.Connection, table string) uint64 {
+	insert := func(conn driver.Connection, table string) int64 {
 		t.Helper()
 		tx, err := conn.OpenTransaction(t.Context())
 		if err != nil {
@@ -56,20 +58,20 @@ func StorageRenames(t *testing.T, connection, oldTable, newTable string) {
 			t.Fatalf("expected rename conflict, got %v", err)
 		}
 	}
-	old := schema(oldTable, "", "nickname", "", "portrait", "")
+	other := &driver.Column{Name: "other_name", Type: driver.TypeString, Length: 64}
+	old := schema(oldTable, "", "nickname", "", "portrait", "", other)
 	conn := open(old)
 	id := insert(conn, oldTable)
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
 	conflict := schema(newTable, oldTable, "nickname", "other_name", "portrait", "")
-	conflict.Tables[0].Columns = conflict.Tables[0].Columns[:2]
 	checkConflict(conflict)
 
-	migrated := schema(newTable, oldTable, "display_name", "nickname", "avatar", "portrait")
-	migrated.Tables[0].Columns = append(migrated.Tables[0].Columns, &driver.Column{Name: "region", PreviousName: "old_region", Type: driver.TypeString, Length: 64})
-	plain := schema(newTable, "", "display_name", "", "avatar", "")
-	plain.Tables[0].Columns = append(plain.Tables[0].Columns, &driver.Column{Name: "region", Type: driver.TypeString, Length: 64})
+	migrated := schema(newTable, oldTable, "display_name", "nickname", "avatar", "portrait", other,
+		&driver.Column{Name: "region", PreviousName: "old_region", Type: driver.TypeString, Length: 64})
+	plain := schema(newTable, "", "display_name", "", "avatar", "", other,
+		&driver.Column{Name: "region", Type: driver.TypeString, Length: 64})
 	for _, s := range []*driver.Database{migrated, migrated, plain} {
 		func() {
 			conn := open(s)

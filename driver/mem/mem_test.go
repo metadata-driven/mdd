@@ -16,7 +16,7 @@ import (
 )
 
 func schema() *driver.Database {
-	return &driver.Database{Tables: []*driver.Table{{
+	db := &driver.Database{Tables: []*driver.Table{{
 		Name: "users",
 		Columns: []*driver.Column{
 			{Name: "name", Type: driver.TypeString},
@@ -30,16 +30,19 @@ func schema() *driver.Database {
 		},
 		Indexes: []*driver.Index{{Name: "by_age", Type: driver.IndexTypeIndex, Columns: []string{"age", "name"}}},
 	}}}
+	db.TableByName("")
+	return db
 }
 
 func TestSnapshotRenameKeepsSequence(t *testing.T) {
 	old := &mem.Snapshot{
-		Tables:    map[string]map[uint64]driver.DataObject{"players": {7: {"nickname": "Alice"}}},
-		Sequences: map[string]uint64{"players": 20},
+		Tables:    map[string]map[int64]driver.DataObject{"players": {7: {"nickname": "Alice"}}},
+		Sequences: map[string]int64{"players": 20},
 	}
 	schema := &driver.Database{Tables: []*driver.Table{{Name: "users", PreviousName: "players", Columns: []*driver.Column{
 		{Name: "display_name", PreviousName: "nickname", Type: driver.TypeString},
 	}}}}
+	schema.TableByName("")
 	var saved *mem.Snapshot
 	conn, err := mem.NewConnection(schema, old, func(s *mem.Snapshot) error { saved = s; return nil })
 	if err != nil {
@@ -78,7 +81,7 @@ func transaction(t *testing.T, conn driver.Connection) driver.Transaction {
 	return tx
 }
 
-func newID(t *testing.T, tx driver.Transaction) uint64 {
+func newID(t *testing.T, tx driver.Transaction) int64 {
 	t.Helper()
 	id, err := tx.Set("users", 0, nil)
 	if err != nil {
@@ -87,14 +90,14 @@ func newID(t *testing.T, tx driver.Transaction) uint64 {
 	return id
 }
 
-func set(t *testing.T, tx driver.Transaction, id uint64, values driver.DataObject) {
+func set(t *testing.T, tx driver.Transaction, id int64, values driver.DataObject) {
 	t.Helper()
 	if _, err := tx.Set("users", id, values); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func get(t *testing.T, tx driver.Transaction, id uint64) driver.DataObject {
+func get(t *testing.T, tx driver.Transaction, id int64) driver.DataObject {
 	t.Helper()
 	row, err := tx.Get("users", id)
 	if err != nil {
@@ -152,7 +155,7 @@ func TestTransactionValues(t *testing.T) {
 		t.Fatalf("stored row changed: %#v", got)
 	}
 	defaults := get(t, tx, bob)
-	if defaults["active"] != false || defaults["friend"] != uint64(0) || defaults["balance"] != "0" || defaults["ava"] != nil || defaults["data"] != nil {
+	if defaults["active"] != false || defaults["friend"] != int64(0) || defaults["balance"] != "0" || defaults["ava"] != nil || defaults["data"] != nil {
 		t.Fatalf("defaults = %#v", defaults)
 	}
 	if row, err := tx.Get("users", 99); row != nil || !errors.Is(err, driver.ErrNotFound) {
@@ -220,17 +223,17 @@ func TestFetch(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		reverse       bool
-		first, second []uint64
+		first, second []int64
 	}{
-		{"ascending", false, []uint64{6, 16, 26}, []uint64{36, 46, 56}},
-		{"descending", true, []uint64{96, 86, 76}, []uint64{66, 56, 46}},
+		{"ascending", false, []int64{6, 16, 26}, []int64{36, 46, 56}},
+		{"descending", true, []int64{96, 86, 76}, []int64{66, 56, 46}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q := &driver.Query{Table: "users", Limit: 3, Order: []driver.QueryOrder{{QueryField: driver.QueryField{Column: "id"}, Desc: tc.reverse}}}
 			q.Filters = append(q.Filters, driver.QueryFilter{QueryField: driver.QueryField{Column: "age"}, Op: driver.OpEqual, Values: []any{16}})
-			for _, want := range [][]uint64{tc.first, tc.second} {
-				var got []uint64
-				err := tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
+			for _, want := range [][]int64{tc.first, tc.second} {
+				var got []int64
+				err := tx.Fetch(q, func(id int64, _ []any) error { got = append(got, id); return nil })
 				if err != nil || !slices.Equal(got, want) {
 					t.Fatalf("Fetch = %v, %v; want %v", got, err, want)
 				}
@@ -239,9 +242,9 @@ func TestFetch(t *testing.T) {
 		})
 	}
 	q := &driver.Query{Table: "users", Index: "by_age", Limit: 3}
-	var got []uint64
-	err := tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
-	if err != nil || !slices.Equal(got, []uint64{10, 20, 30}) {
+	var got []int64
+	err := tx.Fetch(q, func(id int64, _ []any) error { got = append(got, id); return nil })
+	if err != nil || !slices.Equal(got, []int64{10, 20, 30}) {
 		t.Fatalf("indexed Fetch = %v, %v", got, err)
 	}
 }
@@ -255,33 +258,33 @@ func TestFetchInterrupt(t *testing.T) {
 	commit(t, tx)
 	tx = transaction(t, conn)
 	q := &driver.Query{Table: "users"}
-	var got []uint64
-	err := tx.Fetch(q, func(id uint64, _ []any) error {
+	var got []int64
+	err := tx.Fetch(q, func(id int64, _ []any) error {
 		got = append(got, id)
 		if len(got) == 2 {
 			return fmt.Errorf("stop: %w", driver.ErrBreak)
 		}
 		return nil
 	})
-	if err != nil || !slices.Equal(got, []uint64{1, 2}) {
+	if err != nil || !slices.Equal(got, []int64{1, 2}) {
 		t.Fatalf("interrupted Fetch = %v, %v", got, err)
 	}
 	q.Cursor = got[len(got)-1]
 	got = nil
-	err = tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
-	if err != nil || !slices.Equal(got, []uint64{3, 4}) {
+	err = tx.Fetch(q, func(id int64, _ []any) error { got = append(got, id); return nil })
+	if err != nil || !slices.Equal(got, []int64{3, 4}) {
 		t.Fatalf("resumed Fetch = %v, %v", got, err)
 	}
 	callbackErr := errors.New("callback error")
 	got = nil
-	err = tx.Fetch(&driver.Query{Table: "users"}, func(id uint64, _ []any) error { got = append(got, id); return callbackErr })
-	if !errors.Is(err, callbackErr) || !slices.Equal(got, []uint64{1}) {
+	err = tx.Fetch(&driver.Query{Table: "users"}, func(id int64, _ []any) error { got = append(got, id); return callbackErr })
+	if !errors.Is(err, callbackErr) || !slices.Equal(got, []int64{1}) {
 		t.Fatalf("failed Fetch = %v, %v", got, err)
 	}
 }
 
 func TestSnapshotAndSaveFailure(t *testing.T) {
-	initial := &mem.Snapshot{Tables: map[string]map[uint64]driver.DataObject{"users": {5: {"name": "initial", "data": map[string]any{"v": "original"}}}}}
+	initial := &mem.Snapshot{Tables: map[string]map[int64]driver.DataObject{"users": {5: {"name": "initial", "data": map[string]any{"v": "original"}}}}}
 	var saved *mem.Snapshot
 	saveErr := errors.New("save failed")
 	fail := false

@@ -8,7 +8,7 @@ import (
 	"github.com/metadata-driven/mdd/driver/internal/query"
 )
 
-func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error {
+func (t *transaction) Fetch(q *driver.Query, fn func(int64, []any) error) error {
 	if err := t.check(); err != nil {
 		return err
 	}
@@ -56,13 +56,13 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error
 			for _, i := range fileFields {
 				innerQuery.Fields[i].Column = "id"
 			}
-			return t.inner.Fetch(&innerQuery, func(id uint64, data []any) error {
+			return t.inner.Fetch(&innerQuery, func(id int64, data []any) error {
 				for _, i := range fileFields {
 					if data[i] == nil {
 						continue
 					}
 					field := plan.Fields[i]
-					value, err := t.getFile(plan.Sources[field.Source].Table.Name, data[i].(uint64), field.Name)
+					value, err := t.getFile(plan.Sources[field.Source].Table.Name, data[i].(int64), field.Name)
 					if err != nil {
 						return err
 					}

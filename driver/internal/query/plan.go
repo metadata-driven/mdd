@@ -30,8 +30,8 @@ type Column struct {
 
 // Resolve validates every join, including joins unused by filters or ordering.
 func Resolve(database *driver.Database, q *driver.Query) (*Plan, error) {
-	if q.Cursor > driver.MaxID {
-		return nil, fmt.Errorf("cursor %d: %w", q.Cursor, driver.ErrIDOutOfRange)
+	if q.Cursor < 0 {
+		return nil, fmt.Errorf("cursor %d: %w", q.Cursor, driver.ErrInvalidID)
 	}
 	table := database.TableByName(q.Table)
 	if table == nil {

@@ -119,7 +119,7 @@ func (o *object) changedFile(attr *metaAttribute, old any) (any, bool) {
 
 func equalAttributeValues(attr *metaAttribute, old, current any) bool {
 	// An unset reference is stored as ID zero.
-	if old == nil && attr.Type().IsRef() && current == uint64(0) {
+	if old == nil && attr.Type().IsRef() && current == int64(0) {
 		return true
 	}
 	if reflect.DeepEqual(old, current) {

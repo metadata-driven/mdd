@@ -16,6 +16,7 @@ func CollectionFilters(t *testing.T, connection, table string) {
 		Name:    table,
 		Columns: []*driver.Column{{Name: "items", Type: driver.TypeJSON}, {Name: "name", Type: driver.TypeString}},
 	}}}
+	db.TableByName("")
 	conn, err := driver.NewConnection(db)
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +32,7 @@ func CollectionFilters(t *testing.T, connection, table string) {
 		{"bread", "read-only", json.Number("9007199254740992")},
 		{},
 	}
-	var ids []uint64
+	var ids []int64
 	for _, row := range rows {
 		id, err := tx.Set(table, 0, driver.DataObject{"items": row})
 		if err != nil {
@@ -39,11 +40,11 @@ func CollectionFilters(t *testing.T, connection, table string) {
 		}
 		ids = append(ids, id)
 	}
-	assertFilterIDs := func(t *testing.T, filters []driver.QueryFilter, want []uint64) {
+	assertFilterIDs := func(t *testing.T, filters []driver.QueryFilter, want []int64) {
 		t.Helper()
 		q := &driver.Query{Table: table, Filters: filters}
-		var got []uint64
-		err := tx.Fetch(q, func(id uint64, _ []any) error { got = append(got, id); return nil })
+		var got []int64
+		err := tx.Fetch(q, func(id int64, _ []any) error { got = append(got, id); return nil })
 		if err != nil || !slices.Equal(got, want) {
 			t.Fatalf("got %v, %v; want %v", got, err, want)
 		}
@@ -52,7 +53,7 @@ func CollectionFilters(t *testing.T, connection, table string) {
 		name   string
 		op     string
 		values []any
-		want   []uint64
+		want   []int64
 	}{
 		{"all", driver.OpContainsAll, []any{"read", "write"}, ids[:1]},
 		{"duplicate candidates", driver.OpContainsAll, []any{"read", "read"}, ids[:1]},
@@ -90,7 +91,7 @@ func CollectionFilters(t *testing.T, connection, table string) {
 		{QueryField: driver.QueryField{Column: "items"}, Op: driver.OpContainsAll},
 		{QueryField: driver.QueryField{Column: "items"}, Op: driver.OpContainsAny},
 	} {
-		err := tx.Fetch(&driver.Query{Table: table, Filters: []driver.QueryFilter{filter}}, func(_ uint64, _ []any) error { return nil })
+		err := tx.Fetch(&driver.Query{Table: table, Filters: []driver.QueryFilter{filter}}, func(_ int64, _ []any) error { return nil })
 		if err == nil {
 			t.Errorf("expected error for %#v", filter)
 		}

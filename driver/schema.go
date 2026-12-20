@@ -21,7 +21,7 @@ type (
 	}
 
 	// Table describes a table and its columns and indexes. Every table has a
-	// driver-managed uint64 id as its primary key; id is reserved and must not
+	// driver-managed positive int64 id as its primary key; id is reserved and must not
 	// be declared in Columns.
 	Table struct {
 		Name    string  `json:"name"`
@@ -93,29 +93,38 @@ func (t *Database) ConnectionURL() *url.URL {
 }
 
 // TableByName returns the named table, or nil if it is absent.
+// The first call builds all table, column and index maps. Call it once after
+// assembling the schema and before sharing it with drivers or goroutines.
 func (d *Database) TableByName(name string) *Table {
-	if d.tablesByName != nil {
-		return d.tablesByName[name]
-	}
-	for _, table := range d.Tables {
-		if table != nil && table.Name == name {
-			return table
+	if d.tablesByName == nil {
+		d.tablesByName = make(map[string]*Table, len(d.Tables))
+		for _, t := range d.Tables {
+			if t == nil {
+				continue
+			}
+			if d.tablesByName[t.Name] == nil {
+				d.tablesByName[t.Name] = t
+			}
+			t.columnsByName = make(map[string]*Column, len(t.Columns))
+			for _, column := range t.Columns {
+				if column != nil && t.columnsByName[column.Name] == nil {
+					t.columnsByName[column.Name] = column
+				}
+			}
+			t.indexesByName = make(map[string]*Index, len(t.Indexes))
+			for _, index := range t.Indexes {
+				if index != nil && t.indexesByName[index.Name] == nil {
+					t.indexesByName[index.Name] = index
+				}
+			}
 		}
 	}
-	return nil
+	return d.tablesByName[name]
 }
 
 // ColumnByName returns the named column, or nil if it is absent.
 func (t *Table) ColumnByName(name string) *Column {
-	if t.columnsByName != nil {
-		return t.columnsByName[name]
-	}
-	for _, column := range t.Columns {
-		if column != nil && column.Name == name {
-			return column
-		}
-	}
-	return nil
+	return t.columnsByName[name]
 }
 
 // ColumnsByName returns columns in the supplied order, with nil for missing names.
@@ -129,15 +138,7 @@ func (t *Table) ColumnsByName(name ...string) []*Column {
 
 // IndexByName returns the named index, or nil if it is absent.
 func (t *Table) IndexByName(name string) *Index {
-	if t.indexesByName != nil {
-		return t.indexesByName[name]
-	}
-	for _, index := range t.Indexes {
-		if index != nil && index.Name == name {
-			return index
-		}
-	}
-	return nil
+	return t.indexesByName[name]
 }
 
 // IndexColumns returns the index's columns in order, or nil if the index is absent.

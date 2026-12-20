@@ -11,7 +11,7 @@ import (
 	"github.com/metadata-driven/mdd/driver/internal/sqlquery"
 )
 
-func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error {
+func (t *transaction) Fetch(q *driver.Query, fn func(int64, []any) error) error {
 	if q == nil || fn == nil {
 		return errors.New("sqlite: query and callback are required")
 	}

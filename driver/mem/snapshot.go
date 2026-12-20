@@ -11,8 +11,8 @@ import (
 // Snapshot is the persisted state used by storage adapters built on mem.
 // Row IDs are keys and are not included in the row values.
 type Snapshot struct {
-	Tables    map[string]map[uint64]driver.DataObject `json:"tables" yaml:"tables"`
-	Sequences map[string]uint64                       `json:"sequences" yaml:"sequences"`
+	Tables    map[string]map[int64]driver.DataObject `json:"tables" yaml:"tables"`
+	Sequences map[string]int64                       `json:"sequences" yaml:"sequences"`
 }
 
 // SaveFunc persists a complete snapshot before a transaction becomes visible.
@@ -65,7 +65,7 @@ func renameSnapshot(schema *driver.Database, snapshot *Snapshot) (bool, error) {
 }
 
 func copySnapshot(src *Snapshot) *Snapshot {
-	dst := &Snapshot{Tables: map[string]map[uint64]driver.DataObject{}, Sequences: map[string]uint64{}}
+	dst := &Snapshot{Tables: map[string]map[int64]driver.DataObject{}, Sequences: map[string]int64{}}
 	if src == nil {
 		return dst
 	}
@@ -73,7 +73,7 @@ func copySnapshot(src *Snapshot) *Snapshot {
 		dst.Sequences[name] = seq
 	}
 	for name, rows := range src.Tables {
-		dst.Tables[name] = map[uint64]driver.DataObject{}
+		dst.Tables[name] = map[int64]driver.DataObject{}
 		for id, row := range rows {
 			dst.Tables[name][id] = copyObject(row)
 		}

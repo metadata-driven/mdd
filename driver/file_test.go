@@ -245,14 +245,12 @@ func checkMySQLBinaryColumns(t *testing.T, connection, table string) {
 }
 
 func TestBinaryAndFileIndexes(t *testing.T) {
-	for _, name := range []string{"mem", "file", "json", "yaml"} {
-		for _, typ := range []driver.DataType{driver.TypeBinary, driver.TypeFile} {
-			t.Run(fmt.Sprintf("%s/%d", name, typ), func(t *testing.T) {
-				dir := t.TempDir()
-				connection := map[string]string{"mem": "mem:", "file": "file:" + filepath.Join(dir, "files"), "json": filepath.Join(dir, "data.json"), "yaml": filepath.Join(dir, "data.yaml")}[name]
-				schema := &driver.Database{Connection: connection, Tables: []*driver.Table{{Name: "records", Columns: []*driver.Column{{Name: "data", Type: typ}}, Indexes: []*driver.Index{{Name: "by_data", Columns: []string{"data"}}}}}}
+	for _, connType := range []string{"mem", "file", "json", "yaml"} {
+		for _, colType := range []driver.DataType{driver.TypeBinary, driver.TypeFile} {
+			t.Run(fmt.Sprintf("%s/%d", connType, colType), func(t *testing.T) {
+				schema := newTestFileDatabase(t, connType, colType)
 				conn, err := driver.NewConnection(schema)
-				if typ == driver.TypeFile {
+				if colType == driver.TypeFile {
 					if err == nil {
 						_ = conn.Close()
 						t.Fatal("expected unsupported index error")
@@ -266,4 +264,24 @@ func TestBinaryAndFileIndexes(t *testing.T) {
 			})
 		}
 	}
+}
+
+func newTestFileDatabase(t *testing.T, connType string, colType driver.DataType) *driver.Database {
+	dir := t.TempDir()
+	connection := map[string]string{
+		"mem":  "mem:",
+		"file": "file:" + filepath.Join(dir, "files"),
+		"json": filepath.Join(dir, "data.json"),
+		"yaml": filepath.Join(dir, "data.yaml"),
+	}[connType]
+	schema := &driver.Database{
+		Connection: connection,
+		Tables: []*driver.Table{{
+			Name:    "records",
+			Columns: []*driver.Column{{Name: "data", Type: colType}},
+			Indexes: []*driver.Index{{Name: "by_data", Columns: []string{"data"}}},
+		}},
+	}
+	schema.TableByName("") // warm cache
+	return schema
 }

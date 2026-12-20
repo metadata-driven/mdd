@@ -16,9 +16,6 @@ import (
 	_ "github.com/metadata-driven/mdd/driver/sqlite"
 )
 
-func schema(path string) *driver.Database {
-	return &driver.Database{Connection: path, Tables: []*driver.Table{{Name: "users", Columns: []*driver.Column{{Name: "name", Type: driver.TypeString}, {Name: "active", Type: driver.TypeBoolean}, {Name: "age", Type: driver.TypeInteger}, {Name: "balance", Type: driver.TypeDecimal, Precision: 10, Scale: 6}, {Name: "friend", Type: driver.TypeID}, {Name: "data", Type: driver.TypeJSON}, {Name: "ava", Type: driver.TypeFile}}, Indexes: []*driver.Index{{Name: "by_age", Columns: []string{"age"}}}}}}
-}
 func conn(t *testing.T, s *driver.Database) driver.Connection {
 	t.Helper()
 	c, e := driver.NewConnection(s)
@@ -37,7 +34,7 @@ func trans(t *testing.T, c driver.Connection) driver.Transaction {
 	t.Cleanup(x.Rollback)
 	return x
 }
-func id(t *testing.T, x driver.Transaction) uint64 {
+func id(t *testing.T, x driver.Transaction) int64 {
 	t.Helper()
 	n, e := x.Set("users", 0, nil)
 	if e != nil {
@@ -45,7 +42,7 @@ func id(t *testing.T, x driver.Transaction) uint64 {
 	}
 	return n
 }
-func set(t *testing.T, x driver.Transaction, n uint64, v driver.DataObject) {
+func set(t *testing.T, x driver.Transaction, n int64, v driver.DataObject) {
 	t.Helper()
 	if _, e := x.Set("users", n, v); e != nil {
 		t.Fatal(e)
@@ -57,7 +54,7 @@ func commit(t *testing.T, x driver.Transaction) {
 		t.Fatal(e)
 	}
 }
-func get(t *testing.T, x driver.Transaction, n uint64) driver.DataObject {
+func get(t *testing.T, x driver.Transaction, n int64) driver.DataObject {
 	t.Helper()
 	v, e := x.Get("users", n)
 	if e != nil {
@@ -115,15 +112,15 @@ func TestDecimalOrder(t *testing.T) {
 	commit(t, x)
 	x = trans(t, c)
 	q := &driver.Query{Table: "users", Order: []driver.QueryOrder{{QueryField: driver.QueryField{Column: "balance"}}}, Limit: 2}
-	var all []uint64
+	var all []int64
 	for range 3 {
-		e := x.Fetch(q, func(n uint64, _ []any) error { all = append(all, n); return nil })
+		e := x.Fetch(q, func(n int64, _ []any) error { all = append(all, n); return nil })
 		if e != nil {
 			t.Fatal(e)
 		}
 		q.Cursor = all[len(all)-1]
 	}
-	if !slices.Equal(all, []uint64{2, 4, 3, 5, 1}) {
+	if !slices.Equal(all, []int64{2, 4, 3, 5, 1}) {
 		t.Fatalf("ordered IDs = %v", all)
 	}
 	x.Rollback()
@@ -138,33 +135,33 @@ func TestFetchAndInterrupt(t *testing.T) {
 	commit(t, x)
 	x = trans(t, c)
 	q := &driver.Query{Table: "users", Index: "by_age", Limit: 3}
-	var got []uint64
-	e := x.Fetch(q, func(n uint64, _ []any) error {
+	var got []int64
+	e := x.Fetch(q, func(n int64, _ []any) error {
 		got = append(got, n)
 		if len(got) == 2 {
 			return fmt.Errorf("stop: %w", driver.ErrBreak)
 		}
 		return nil
 	})
-	if e != nil || !slices.Equal(got, []uint64{3, 6}) {
+	if e != nil || !slices.Equal(got, []int64{3, 6}) {
 		t.Fatalf("interrupted %v %v", got, e)
 	}
 	q.Cursor = got[len(got)-1]
 	got = nil
-	e = x.Fetch(q, func(n uint64, _ []any) error { got = append(got, n); return nil })
-	if e != nil || !slices.Equal(got, []uint64{9, 12, 15}) {
+	e = x.Fetch(q, func(n int64, _ []any) error { got = append(got, n); return nil })
+	if e != nil || !slices.Equal(got, []int64{9, 12, 15}) {
 		t.Fatalf("resumed %v %v", got, e)
 	}
 	failure := errors.New("callback")
-	e = x.Fetch(&driver.Query{Table: "users"}, func(_ uint64, _ []any) error { return failure })
+	e = x.Fetch(&driver.Query{Table: "users"}, func(_ int64, _ []any) error { return failure })
 	if !errors.Is(e, failure) {
 		t.Fatalf("callback error = %v", e)
 	}
 	q = &driver.Query{Table: "users", Order: []driver.QueryOrder{{QueryField: driver.QueryField{Column: "id"}, Desc: true}}, Limit: 3}
 	q.Filters = append(q.Filters, driver.QueryFilter{QueryField: driver.QueryField{Column: "age"}, Op: driver.OpEqual, Values: []any{1}})
 	got = nil
-	e = x.Fetch(q, func(n uint64, _ []any) error { got = append(got, n); return nil })
-	if e != nil || !slices.Equal(got, []uint64{19, 16, 13}) {
+	e = x.Fetch(q, func(n int64, _ []any) error { got = append(got, n); return nil })
+	if e != nil || !slices.Equal(got, []int64{19, 16, 13}) {
 		t.Fatalf("filtered %v %v", got, e)
 	}
 }
@@ -232,7 +229,9 @@ func TestSchemaAndContexts(t *testing.T) {
 	n := id(t, x)
 	commit(t, x)
 	c.Close()
-	s.Tables[0].Columns = append(s.Tables[0].Columns, &driver.Column{Name: "added", Type: driver.TypeString})
+	s = schema(s.Connection, func(table *driver.Table) {
+		table.Columns = append(table.Columns, &driver.Column{Name: "added", Type: driver.TypeString})
+	})
 	c = conn(t, s)
 	x = trans(t, c)
 	if get(t, x, n)["added"] != "" {
@@ -264,17 +263,20 @@ func TestRenamePreservesColumnDefinition(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	migrated := schema(path)
-	table := migrated.Tables[0]
-	table.Name, table.PreviousName = "players", "users"
-	column := table.ColumnByName("balance")
-	column.Name, column.PreviousName = "amount", "balance"
-	column.Scale = 2
+	migrated := schema(path, func(table *driver.Table) {
+		table.Name, table.PreviousName = "players", "users"
+		for _, column := range table.Columns {
+			if column.Name == "balance" {
+				column.Name, column.PreviousName = "amount", "balance"
+				column.Scale = 2
+			}
+		}
+	})
 	if c, err := driver.NewConnection(migrated); err == nil {
 		c.Close()
 		t.Fatal("rename accepted an incompatible decimal definition")
 	}
-	column.Scale = 6
+	migrated.Tables[0].ColumnByName("amount").Scale = 6
 	c = conn(t, migrated)
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
@@ -319,15 +321,15 @@ func TestBinaryOrderPagination(t *testing.T) {
 	commit(t, x)
 	x = trans(t, c)
 	q := &driver.Query{Table: "users", Order: []driver.QueryOrder{{QueryField: driver.QueryField{Column: "ava"}}}, Limit: 1}
-	var got []uint64
+	var got []int64
 	for range 3 {
-		err := x.Fetch(q, func(n uint64, _ []any) error { got = append(got, n); return nil })
+		err := x.Fetch(q, func(n int64, _ []any) error { got = append(got, n); return nil })
 		if err != nil {
 			t.Fatal(err)
 		}
 		q.Cursor = got[len(got)-1]
 	}
-	if !slices.Equal(got, []uint64{2, 3, 1}) {
+	if !slices.Equal(got, []int64{2, 3, 1}) {
 		t.Fatalf("binary order = %v", got)
 	}
 }
@@ -342,4 +344,26 @@ func TestFileAndBinaryTransactions(t *testing.T) {
 
 func TestCollectionFilters(t *testing.T) {
 	drivertest.CollectionFilters(t, filepath.Join(t.TempDir(), "collection.db"), "records")
+}
+
+func schema(path string, configure ...func(*driver.Table)) *driver.Database {
+	users := &driver.Table{
+		Name: "users",
+		Columns: []*driver.Column{
+			{Name: "name", Type: driver.TypeString},
+			{Name: "active", Type: driver.TypeBoolean},
+			{Name: "age", Type: driver.TypeInteger},
+			{Name: "balance", Type: driver.TypeDecimal, Precision: 10, Scale: 6},
+			{Name: "friend", Type: driver.TypeID},
+			{Name: "data", Type: driver.TypeJSON},
+			{Name: "ava", Type: driver.TypeFile},
+		},
+		Indexes: []*driver.Index{{Name: "by_age", Columns: []string{"age"}}},
+	}
+	for _, apply := range configure {
+		apply(users)
+	}
+	db := &driver.Database{Connection: path, Tables: []*driver.Table{users}}
+	db.TableByName("")
+	return db
 }

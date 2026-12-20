@@ -24,7 +24,7 @@ func (app *App) RunTest(t *testing.T) {
 		user1 := ctx.UserByID(2)
 
 		assertEqual(t, reflect.TypeOf(user1), reflect.TypeFor[*User]())
-		assertEqual(t, user1.ID(), uint64(2))
+		assertEqual(t, user1.ID(), int64(2))
 		assertEqual(t, user1.Login(), "alice")
 		assertEqual(t, user1.String(), "@alice (Alice)")
 		assertEqual(t, user1, ctx.UserByID(2))
@@ -95,7 +95,7 @@ func require(t *testing.T, ok bool) {
 
 func TestNamedEnumValues(t *testing.T) {
 	app := NewApp()
-	var id uint64
+	var id int64
 	if err := app.Execute(nil, func(ctx *Context) {
 		admin := ctx.UserByID(1)
 		assertEqual(t, admin.Type(), Enums.User.Type.Admin)
@@ -108,7 +108,7 @@ func TestNamedEnumValues(t *testing.T) {
 		assertEqual(t, order.Currency(), Enums.Currency.EUR)
 		assertEqual(t, order.ValidFor(), Enums.User.Type.Admin)
 		assertEqual(t, order.Status(), Enums.Order.Status.Draft)
-		assertIDs(t, ctx.Orders().Query(`where(currency=eur) where(valid_for=admin)`).IDs(), []uint64{id})
+		assertIDs(t, ctx.Orders().Query(`where(currency=eur) where(valid_for=admin)`).IDs(), []int64{id})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestNamedEnumValues(t *testing.T) {
 
 func TestBinaryAndFileAttributes(t *testing.T) {
 	app := NewApp()
-	var id uint64
+	var id int64
 	err := app.Execute(nil, func(ctx *Context) {
 		user := ctx.Users().Add().SetLogin("binary-user").SetToken([]byte{0, 1, 255}).SetAvatar(strings.NewReader("avatar"))
 		id = user.ID()

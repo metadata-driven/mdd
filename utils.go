@@ -76,8 +76,6 @@ func convertPrimitive[T any](value any, name string) (result T, ok bool) {
 		return
 	}
 	switch any(result).(type) {
-	case uint64:
-		return any(storedScalar[uint64](value, name)).(T), true
 	case int64:
 		return any(storedScalar[int64](value, name)).(T), true
 	case int:
@@ -96,6 +94,8 @@ func convertPrimitive[T any](value any, name string) (result T, ok bool) {
 		return any(uint16(primitiveUint(value, 16, name))).(T), true
 	case uint32:
 		return any(uint32(primitiveUint(value, 32, name))).(T), true
+	case uint64:
+		return any(primitiveUint(value, 64, name)).(T), true
 	case float64:
 		return any(storedScalar[float64](value, name)).(T), true
 	case float32:
@@ -173,27 +173,6 @@ func storedScalar[T any](value any, name string) T {
 	}
 	var zero T
 	switch any(zero).(type) {
-	case uint64:
-		var text string
-		switch v := value.(type) {
-		case int64:
-			if v >= 0 {
-				return any(uint64(v)).(T)
-			}
-		case int:
-			if v >= 0 {
-				return any(uint64(v)).(T)
-			}
-		case float64:
-			text = strconv.FormatFloat(v, 'f', -1, 64)
-		case json.Number:
-			text = string(v)
-		case string:
-			text = v
-		}
-		if number, err := strconv.ParseUint(text, 10, 64); err == nil {
-			return any(number).(T)
-		}
 	case int64:
 		var text string
 		switch v := value.(type) {
@@ -311,7 +290,7 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 			if item == nil {
 				return reflect.Zero(element)
 			}
-			id := storedScalar[uint64](item, path)
+			id := storedScalar[int64](item, path)
 			if id == 0 {
 				return reflect.Zero(element)
 			}
@@ -326,7 +305,7 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 			if item == nil {
 				return reflect.Zero(element)
 			}
-			id := storedScalar[uint64](item, path)
+			id := storedScalar[int64](item, path)
 			if id == 0 {
 				return reflect.Zero(element)
 			}
@@ -369,7 +348,7 @@ func convertValue(value any, target reflect.Type, name string) reflect.Value {
 	if _, ok := value.(driver.File); ok && isBinaryType(target) {
 		return convertBinary(value, target, name)
 	}
-	if item, ok := value.(interface{ ID() uint64 }); ok {
+	if item, ok := value.(interface{ ID() int64 }); ok {
 		switch target.Kind() {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:

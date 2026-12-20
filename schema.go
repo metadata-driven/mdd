@@ -357,7 +357,7 @@ type metaTable struct {
 	Table         *driver.Table
 	Attrs         map[string]*metaAttribute
 	defaults      driver.DataObject
-	items         map[uint64]driver.DataObject // Fields fixed by metadata for each predefined ID.
+	items         map[int64]driver.DataObject // Fields fixed by metadata for each predefined ID.
 	factory       objectFactory
 	storage       []*metaTable
 	idCollections []string
@@ -405,7 +405,7 @@ func (a *metaAttribute) enumValueID(enum meta.Enum, value any) any {
 type schemaItem struct {
 	source string
 	table  *driver.Table
-	id     uint64
+	id     int64
 	values driver.DataObject
 }
 
@@ -441,24 +441,13 @@ func (s *schema) convert() (err error) {
 		s.databases = append(s.databases, db)
 		s.databaseByName[db.Name] = db
 	}
-	for _, enum := range cfg.Enums() {
-		for _, item := range enum.Items() {
-			if id := item.ID(); id == 0 || id > driver.MaxID {
-				return fmt.Errorf("schema: %s has invalid ID %d", item.Path(), id)
-			}
-		}
-	}
 	for _, model := range cfg.Models() {
 		if err := s.convertModel(model); err != nil {
 			return err
 		}
 	}
 	for _, d := range s.databases {
-		d.TableByName("")
-		for _, t := range d.Tables {
-			t.ColumnByName("")
-			t.IndexByName("")
-		}
+		d.TableByName("") // warm cache
 	}
 	return nil
 }
@@ -558,7 +547,7 @@ func (s *schema) convertModel(model meta.Model) error {
 
 	id := tab.Attrs["id"]
 	if id == nil || id.Type().PrimitiveTypeName() != meta.TypeID {
-		return fmt.Errorf("schema: %s requires a uint64 id", model.Path())
+		return fmt.Errorf("schema: %s requires an int64 id", model.Path())
 	}
 	if model.Source() != nil {
 		if _, err := ensureTable(model.Source()); err != nil {
@@ -628,15 +617,20 @@ func (s *schema) convertModel(model meta.Model) error {
 		var names []string
 		for _, attr := range idx.Attrs() {
 			name := attr.Name()
-			if name != "id" && table.ColumnByName(name) == nil {
+			if name != "id" && columnByName(table, name) == nil {
 				return fmt.Errorf("schema: index %s requires column %q in table %q in source %q", idx.Path(), name, table.Name, idx.Source().Name())
 			}
 			names = append(names, name)
 		}
-		if table.IndexByName(idx.Name()) != nil {
+		if indexByName(table, idx.Name()) != nil {
 			return fmt.Errorf("schema: duplicate index %s", idx.Path())
 		}
-		table.Indexes = append(table.Indexes, &driver.Index{Name: idx.Name(), Type: indexType, Columns: names, Options: copyOptions(idx.Options())})
+		table.Indexes = append(table.Indexes, &driver.Index{
+			Name:    idx.Name(),
+			Type:    indexType,
+			Columns: names,
+			Options: copyOptions(idx.Options()),
+		})
 	}
 	if source := id.Source(); source != nil {
 		if storage := s.tablesBySet[[2]string{setName, source.Name()}]; storage != nil && storage.Model.Path() == owner {
@@ -654,13 +648,10 @@ func (s *schema) convertModel(model meta.Model) error {
 	}
 	items := model.Predefined()
 	if len(items) != 0 {
-		tab.items = make(map[uint64]driver.DataObject, len(items))
+		tab.items = make(map[int64]driver.DataObject, len(items))
 	}
 	for _, item := range items {
 		id := item.ID()
-		if id == 0 || id > driver.MaxID {
-			return fmt.Errorf("schema: %s has invalid ID %d", item.Path(), id)
-		}
 		if _, exists := tab.items[id]; exists {
 			return fmt.Errorf("schema: %s has duplicate id %d", item.Path(), id)
 		}
@@ -697,6 +688,24 @@ func (s *schema) convertModel(model meta.Model) error {
 				table := s.tablesBySet[[2]string{setName, db.Name}].Table
 				s.items = append(s.items, schemaItem{source: db.Name, table: table, id: id, values: values})
 			}
+		}
+	}
+	return nil
+}
+
+func columnByName(t *driver.Table, name string) *driver.Column {
+	for _, c := range t.Columns {
+		if c != nil && c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func indexByName(t *driver.Table, name string) *driver.Index {
+	for _, i := range t.Indexes {
+		if i != nil && i.Name == name {
+			return i
 		}
 	}
 	return nil

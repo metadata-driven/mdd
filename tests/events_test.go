@@ -116,7 +116,7 @@ models:
 func TestModelEvents(t *testing.T) {
 	app := newEventApp(t)
 	var events []string
-	var parentID, childID uint64
+	var parentID, childID int64
 
 	err := app.Execute(nil, func(ctx *EventContext) {
 		ctx.onNew = func(r *EventRecord) {
@@ -178,7 +178,7 @@ func TestModelEvents(t *testing.T) {
 
 func TestDeleteEvents(t *testing.T) {
 	app := newEventApp(t)
-	var deletedID uint64
+	var deletedID int64
 	err := app.Execute(nil, func(ctx *EventContext) {
 		deletedID = ctx.Records().Add().SetName("remove").ID()
 		ctx.Records().Add().SetName("keep")
@@ -232,7 +232,7 @@ func TestEventFailureRollsBack(t *testing.T) {
 	for _, stage := range []string{"new", "delete", "commit"} {
 		t.Run(stage, func(t *testing.T) {
 			app := newEventApp(t)
-			var id uint64
+			var id int64
 			if stage == "delete" {
 				err := app.Execute(nil, func(ctx *EventContext) { id = ctx.Records().Add().SetName("existing").ID() })
 				if err != nil {
@@ -393,7 +393,7 @@ func TestExplicitCommitReportsAfterCommitFailure(t *testing.T) {
 func TestOnNewCanChangeTheObject(t *testing.T) {
 	app := newEventApp(t)
 	var events []string
-	var id uint64
+	var id int64
 	err := app.Execute(nil, func(ctx *EventContext) {
 		ctx.onNew = func(r *EventRecord) {
 			events = append(events, "new:"+r.Name())
@@ -418,7 +418,7 @@ func TestOnNewCanChangeTheObject(t *testing.T) {
 
 func TestAfterCommitTracksOnlyWrittenObjects(t *testing.T) {
 	app := newEventApp(t)
-	var ids []uint64
+	var ids []int64
 	err := app.Execute(nil, func(ctx *EventContext) {
 		ctx.onAfterOnly = func(r *AfterOnlyRecord) { ids = append(ids, r.ID()) }
 		record := ctx.AfterOnlyRecords().Add()
@@ -426,11 +426,11 @@ func TestAfterCommitTracksOnlyWrittenObjects(t *testing.T) {
 		record.Set("name", "second")
 		id := record.ID()
 		ctx.Commit()
-		assertIDs(t, ids, []uint64{id})
+		assertIDs(t, ids, []int64{id})
 
 		record.Set("name", "third")
 		ctx.Commit()
-		assertIDs(t, ids, []uint64{id, id})
+		assertIDs(t, ids, []int64{id, id})
 
 		unsaved := ctx.AfterOnlyRecords().Add()
 		unsaved.Set("name", "discarded")
@@ -545,7 +545,7 @@ func TestAfterCommitRunsAfterAllSourcesCommit(t *testing.T) {
 
 func TestSetDeleteCallsEventsForEachObject(t *testing.T) {
 	app := newEventApp(t)
-	var want []uint64
+	var want []int64
 	err := app.Execute(nil, func(ctx *EventContext) {
 		want = append(want, ctx.Records().Add().SetName("remove").ID())
 		want = append(want, ctx.Records().Add().SetName("remove").ID())
@@ -554,7 +554,7 @@ func TestSetDeleteCallsEventsForEachObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var deleted, committed []uint64
+	var deleted, committed []int64
 	err = app.Execute(nil, func(ctx *EventContext) {
 		ctx.onDelete = func(r *EventRecord) { deleted = append(deleted, r.ID()) }
 		ctx.onAfterCommit = func(r *EventRecord) { committed = append(committed, r.ID()) }

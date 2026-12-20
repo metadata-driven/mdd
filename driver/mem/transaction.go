@@ -43,7 +43,7 @@ func (t *transaction) Rollback() {
 	}
 }
 
-func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
+func (t *transaction) Get(table string, id int64) (driver.DataObject, error) {
 	tab, rows, err := t.table(table, id)
 	if err != nil {
 		return nil, err
@@ -62,7 +62,7 @@ func (t *transaction) Get(table string, id uint64) (driver.DataObject, error) {
 	return nil, driver.ErrNotFound
 }
 
-func (t *transaction) Set(table string, id uint64, values driver.DataObject) (uint64, error) {
+func (t *transaction) Set(table string, id int64, values driver.DataObject) (int64, error) {
 	tab, rows, err := t.table(table, id)
 	if err != nil {
 		return 0, err
@@ -80,10 +80,10 @@ func (t *transaction) Set(table string, id uint64, values driver.DataObject) (ui
 		normalized[name] = value
 	}
 	if id == 0 {
-		if t.state.Sequences[table] >= driver.MaxID {
+		id = t.state.Sequences[table] + 1
+		if id <= 0 {
 			return 0, errors.New("mem: ID sequence exhausted")
 		}
-		id = t.state.Sequences[table] + 1
 	}
 	row, ok := rows[id]
 	indexes := t.conn.unique[tab]
@@ -119,7 +119,7 @@ func (t *transaction) Set(table string, id uint64, values driver.DataObject) (ui
 	return id, nil
 }
 
-func (t *transaction) Increment(table string, id uint64, values driver.DataObject) error {
+func (t *transaction) Increment(table string, id int64, values driver.DataObject) error {
 	tab, rows, err := t.table(table, id)
 	if err != nil {
 		return err
@@ -144,16 +144,14 @@ func (t *transaction) Increment(table string, id uint64, values driver.DataObjec
 		}
 		left.Add(left, right)
 		switch col.Type {
-		case driver.TypeInteger:
+		case driver.TypeID, driver.TypeInteger:
 			if !left.IsInt() || !left.Num().IsInt64() {
 				return fmt.Errorf("mem: integer overflow for %q", name)
 			}
-			updates[name] = left.Num().Int64()
-		case driver.TypeID:
-			if !left.IsInt() || !left.Num().IsUint64() || left.Num().Uint64() > driver.MaxID {
-				return fmt.Errorf("mem: ID overflow for %q", name)
+			if col.Type == driver.TypeID && left.Sign() < 0 {
+				return driver.ErrInvalidID
 			}
-			updates[name] = left.Num().Uint64()
+			updates[name] = left.Num().Int64()
 		case driver.TypeDecimal:
 			updates[name] = left.FloatString(col.Scale)
 		}
@@ -172,7 +170,7 @@ func (t *transaction) Increment(table string, id uint64, values driver.DataObjec
 	return nil
 }
 
-func (t *transaction) Delete(table string, id uint64) error {
+func (t *transaction) Delete(table string, id int64) error {
 	_, rows, err := t.table(table, id)
 	if err != nil {
 		return err
@@ -184,9 +182,9 @@ func (t *transaction) Delete(table string, id uint64) error {
 	return nil
 }
 
-func (t *transaction) table(name string, id uint64) (*driver.Table, map[uint64]driver.DataObject, error) {
-	if id > driver.MaxID {
-		return nil, nil, driver.ErrIDOutOfRange
+func (t *transaction) table(name string, id int64) (*driver.Table, map[int64]driver.DataObject, error) {
+	if id < 0 {
+		return nil, nil, driver.ErrInvalidID
 	}
 	if err := t.check(); err != nil {
 		return nil, nil, err
@@ -226,10 +224,7 @@ func readColumn(table string, col *driver.Column, value any) (any, error) {
 
 func canonicalValue(typ driver.DataType, value any) bool {
 	switch typ {
-	case driver.TypeID:
-		_, ok := value.(uint64)
-		return ok
-	case driver.TypeInteger:
+	case driver.TypeID, driver.TypeInteger:
 		_, ok := value.(int64)
 		return ok
 	case driver.TypeBoolean:

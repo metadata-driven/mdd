@@ -202,7 +202,7 @@ func (ctx *Context) txGet(tab *metaTable, obj *object) driver.DataObject {
 }
 
 // readRow reads storage without flushing pending writes.
-func (ctx *Context) readRow(tab *metaTable, id uint64) driver.DataObject {
+func (ctx *Context) readRow(tab *metaTable, id int64) driver.DataObject {
 	row, err := ctx.transaction(tab.Database).Get(tab.Table.Name, id)
 	if errors.Is(err, driver.ErrNotFound) {
 		return nil
@@ -240,7 +240,7 @@ func (ctx *Context) txFetch(
 	tab *metaTable,
 	query *driver.Query,
 	rawSQL *driver.SQLExpression,
-	fetcher func(uint64, []any) error,
+	fetcher func(int64, []any) error,
 ) {
 	check(ctx.Err())
 	if rawSQL != nil || len(query.SQLFilters) != 0 {
@@ -268,27 +268,18 @@ func (ctx *Context) txFetch(
 	check(tx.Fetch(query, fetcher))
 }
 
-func parseSQLID(value any) (uint64, error) {
-	switch v := value.(type) {
-	case uint64:
-		if v > driver.MaxID {
-			return 0, driver.ErrIDOutOfRange
-		}
-		return v, nil
-	case int64:
-		if v >= 0 {
-			return uint64(v), nil
-		}
-	case []byte:
-		value = string(v)
-	case nil:
+func parseSQLID(value any) (int64, error) {
+	if value == nil {
 		return 0, errors.New("SQL query returned a NULL ID")
 	}
-	id, err := strconv.ParseUint(fmt.Sprint(value), 10, 63)
+	if data, ok := value.([]byte); ok {
+		value = string(data)
+	}
+	id, err := driver.NormalizeValue(driver.TypeID, value)
 	if err != nil {
 		return 0, fmt.Errorf("SQL query returned an invalid ID: %w", err)
 	}
-	return id, nil
+	return id.(int64), nil
 }
 
 func (ctx *Context) flush() {
@@ -349,7 +340,7 @@ func (ctx *Context) flush() {
 	}
 }
 
-func flushRecord(id uint64, err error) uint64 {
+func flushRecord(id int64, err error) int64 {
 	if errors.Is(err, driver.ErrUniqueConflict) {
 		panic(wrapHTTPError(http.StatusConflict, "A record already exists with the same unique value.", err))
 	}
@@ -439,10 +430,7 @@ func (ctx *Context) rollback() {
 	}
 }
 
-func (ctx *Context) newObject(tab *metaTable, id uint64) *object {
-	if id > driver.MaxID {
-		panic(driver.ErrIDOutOfRange)
-	}
+func (ctx *Context) newObject(tab *metaTable, id int64) *object {
 	if id == 0 {
 		ctx.checkWritable()
 	} else {
@@ -474,8 +462,8 @@ func (ctx *Context) AttrByUID(uid string) *Attribute {
 		return nil
 	}
 	idText, name, ok := strings.Cut(tail, "-")
-	id, err := strconv.ParseUint(idText, 10, 63)
-	if !ok || err != nil || id == 0 || strconv.FormatUint(id, 10) != idText || name == "" {
+	id, err := strconv.ParseInt(idText, 10, 64)
+	if !ok || err != nil || id <= 0 || strconv.FormatInt(id, 10) != idText || name == "" {
 		return nil
 	}
 	model := ctx.Meta().Model(modelPath)

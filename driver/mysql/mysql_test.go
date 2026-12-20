@@ -79,6 +79,7 @@ func newTestConn(t *testing.T) *testConnection {
 			},
 		}},
 	}
+	conn.Database.TableByName("")
 	conn.Connection, err = driver.NewConnection(conn.Database)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +90,7 @@ func newTestConn(t *testing.T) *testConnection {
 func TestNewConnection(t *testing.T) {
 	var conn = newTestConn(t)
 	var tab = conn.Tables[0].Name
-	var idA, idB uint64
+	var idA, idB int64
 	birthday := time.Date(2001, time.April, 16, 0, 0, 0, 123456000, time.UTC)
 
 	err := conn.exec(func(tx driver.Transaction) {
@@ -125,7 +126,7 @@ func TestNewConnection(t *testing.T) {
 		assertEqual(t, js.ToInt(a["age"]), 16)
 		assertEqual(t, js.ToNum(a["balance"]), 1234567890.123456)
 		assertEqual(t, a["birthday"], any(birthday))
-		assertEqual(t, js.ToUint64(a["friend"]), idB)
+		assertEqual(t, a["friend"], any(idB))
 		assertEqual(t, js.ToStr(a["ava"]), "Alice`s icon 😁")
 		assertEqual(t, js.NewObject(a["data"]).String(), `{"a":1,"b":2}`)
 
@@ -135,7 +136,7 @@ func TestNewConnection(t *testing.T) {
 		assertEqual(t, js.ToBool(b["active"]), false)
 		assertEqual(t, js.ToInt(b["age"]), 18)
 		assertEqual(t, b["birthday"], any(time.Unix(0, 0).UTC()))
-		assertEqual(t, js.ToUint64(b["friend"]), uint64(0))
+		assertEqual(t, b["friend"], any(int64(0)))
 		assertEqual(t, js.ToStr(b["ava"]), "")
 
 	})
@@ -145,7 +146,7 @@ func TestNewConnection(t *testing.T) {
 func TestTransaction_Inc(t *testing.T) {
 	var conn = newTestConn(t)
 	var tab = conn.Database.Tables[0].Name
-	var idA, idB uint64
+	var idA, idB int64
 
 	err := conn.exec(func(tx driver.Transaction) {
 		idA = txNewID(tx, tab)
@@ -165,7 +166,7 @@ func TestTransaction_Inc(t *testing.T) {
 
 	runConcurrency(N, func() {
 		err := conn.exec(func(tx driver.Transaction) {
-			txIncrement := func(id uint64, v driver.DataObject) {
+			txIncrement := func(id int64, v driver.DataObject) {
 				t.Helper()
 				if err := tx.Increment(tab, id, v); err != nil {
 					t.Errorf("Increment() error = %v", err)
@@ -228,24 +229,24 @@ func TestTransaction_Fetch(t *testing.T) {
 		q.Filters = append(q.Filters, driver.QueryFilter{QueryField: driver.QueryField{Column: "age"}, Op: "=", Values: []any{16}})
 
 		//----- query-1
-		res := make([]uint64, 0)
-		err = tx.Fetch(q, func(id uint64, _ []any) error {
+		res := make([]int64, 0)
+		err = tx.Fetch(q, func(id int64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
 		require(t, err == nil, "Fetch() error = %v", err)
-		require(t, slices.Equal(res, []uint64{6, 16, 26, 36, 46, 56, 66, 76, 86, 96}), "got %v, want %v", res, []uint64{6, 16, 26, 36, 46, 56, 66, 76, 86, 96})
+		require(t, slices.Equal(res, []int64{6, 16, 26, 36, 46, 56, 66, 76, 86, 96}), "got %v, want %v", res, []int64{6, 16, 26, 36, 46, 56, 66, 76, 86, 96})
 
 		q.Cursor = res[len(res)-1]
 
 		//----- query-2
-		res = make([]uint64, 0)
-		err = tx.Fetch(q, func(id uint64, _ []any) error {
+		res = make([]int64, 0)
+		err = tx.Fetch(q, func(id int64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
 		require(t, err == nil, "Fetch() error = %v", err)
-		require(t, slices.Equal(res, []uint64{106, 116, 126, 136, 146, 156, 166, 176, 186, 196}), "got %v, want %v", res, []uint64{106, 116, 126, 136, 146, 156, 166, 176, 186, 196})
+		require(t, slices.Equal(res, []int64{106, 116, 126, 136, 146, 156, 166, 176, 186, 196}), "got %v, want %v", res, []int64{106, 116, 126, 136, 146, 156, 166, 176, 186, 196})
 	})
 	require(t, err == nil, "transaction error: %v", err)
 
@@ -259,24 +260,24 @@ func TestTransaction_Fetch(t *testing.T) {
 		q.Filters = append(q.Filters, driver.QueryFilter{QueryField: driver.QueryField{Column: "age"}, Op: "=", Values: []any{16}})
 
 		//----- query-1
-		res := make([]uint64, 0)
-		err = tx.Fetch(q, func(id uint64, _ []any) error {
+		res := make([]int64, 0)
+		err = tx.Fetch(q, func(id int64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
 		require(t, err == nil, "Fetch() error = %v", err)
-		require(t, slices.Equal(res, []uint64{996, 986, 976, 966, 956, 946, 936, 926, 916, 906}), "got %v, want %v", res, []uint64{996, 986, 976, 966, 956, 946, 936, 926, 916, 906})
+		require(t, slices.Equal(res, []int64{996, 986, 976, 966, 956, 946, 936, 926, 916, 906}), "got %v, want %v", res, []int64{996, 986, 976, 966, 956, 946, 936, 926, 916, 906})
 
 		q.Cursor = res[len(res)-1]
 
 		//----- query-2
-		res = make([]uint64, 0)
-		err = tx.Fetch(q, func(id uint64, _ []any) error {
+		res = make([]int64, 0)
+		err = tx.Fetch(q, func(id int64, _ []any) error {
 			res = append(res, id)
 			return nil
 		})
 		require(t, err == nil, "Fetch() error = %v", err)
-		require(t, slices.Equal(res, []uint64{896, 886, 876, 866, 856, 846, 836, 826, 816, 806}), "got %v, want %v", res, []uint64{896, 886, 876, 866, 856, 846, 836, 826, 816, 806})
+		require(t, slices.Equal(res, []int64{896, 886, 876, 866, 856, 846, 836, 826, 816, 806}), "got %v, want %v", res, []int64{896, 886, 876, 866, 856, 846, 836, 826, 816, 806})
 	})
 	require(t, err == nil, "transaction error: %v", err)
 }
@@ -294,8 +295,8 @@ func TestTransaction_FetchInterrupt(t *testing.T) {
 
 	err = conn.exec(func(tx driver.Transaction) {
 		q := &driver.Query{Table: tab}
-		var ids []uint64
-		fetchErr := tx.Fetch(q, func(id uint64, _ []any) error {
+		var ids []int64
+		fetchErr := tx.Fetch(q, func(id int64, _ []any) error {
 			ids = append(ids, id)
 			if len(ids) == 2 {
 				return fmt.Errorf("stop: %w", driver.ErrBreak)
@@ -303,30 +304,30 @@ func TestTransaction_FetchInterrupt(t *testing.T) {
 			return nil
 		})
 		require(t, fetchErr == nil, "Fetch() error = %v", fetchErr)
-		require(t, slices.Equal(ids, []uint64{1, 2}), "got ids %v", ids)
+		require(t, slices.Equal(ids, []int64{1, 2}), "got ids %v", ids)
 		q.Cursor = ids[len(ids)-1]
 
 		ids = nil
-		fetchErr = tx.Fetch(q, func(id uint64, _ []any) error {
+		fetchErr = tx.Fetch(q, func(id int64, _ []any) error {
 			ids = append(ids, id)
 			return nil
 		})
 		require(t, fetchErr == nil, "Fetch() error = %v", fetchErr)
-		require(t, slices.Equal(ids, []uint64{3, 4}), "got ids %v", ids)
+		require(t, slices.Equal(ids, []int64{3, 4}), "got ids %v", ids)
 
 		callbackErr := errors.New("callback error")
 		ids = nil
-		fetchErr = tx.Fetch(&driver.Query{Table: tab}, func(id uint64, _ []any) error {
+		fetchErr = tx.Fetch(&driver.Query{Table: tab}, func(id int64, _ []any) error {
 			ids = append(ids, id)
 			return callbackErr
 		})
 		require(t, errors.Is(fetchErr, callbackErr), "Fetch() error = %v", fetchErr)
-		require(t, slices.Equal(ids, []uint64{1}), "got ids %v", ids)
+		require(t, slices.Equal(ids, []int64{1}), "got ids %v", ids)
 	})
 	require(t, err == nil, "transaction error: %v", err)
 }
 
-func txNewID(tx driver.Transaction, tab string) uint64 {
+func txNewID(tx driver.Transaction, tab string) int64 {
 	id, err := tx.Set(tab, 0, nil)
 	if err != nil {
 		log.Panic(err)
@@ -334,13 +335,13 @@ func txNewID(tx driver.Transaction, tab string) uint64 {
 	return id
 }
 
-func txSet(tx driver.Transaction, tab string, id uint64, v driver.DataObject) {
+func txSet(tx driver.Transaction, tab string, id int64, v driver.DataObject) {
 	if _, err := tx.Set(tab, id, v); err != nil {
 		log.Panic(err)
 	}
 }
 
-func txGet(tx driver.Transaction, tab string, id uint64) driver.DataObject {
+func txGet(tx driver.Transaction, tab string, id int64) driver.DataObject {
 	v, err := tx.Get(tab, id)
 	if err != nil {
 		log.Panic(err)
@@ -348,7 +349,7 @@ func txGet(tx driver.Transaction, tab string, id uint64) driver.DataObject {
 	return v
 }
 
-func txGetVal(tx driver.Transaction, tab string, id uint64, name string) any {
+func txGetVal(tx driver.Transaction, tab string, id int64, name string) any {
 	v := txGet(tx, tab, id)
 	return v[name]
 }

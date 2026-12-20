@@ -100,8 +100,8 @@ func open(schema *driver.Database) (driver.Connection, error) {
 	return c, nil
 }
 
-func (c *Connection) recordDir(table string, id uint64) string {
-	return filepath.Join(c.root, table, strconv.FormatUint(id/1000000, 10), strconv.FormatUint(id/1000%1000, 10), strconv.FormatUint(id, 10))
+func (c *Connection) recordDir(table string, id int64) string {
+	return filepath.Join(c.root, table, strconv.FormatInt(id/1000000, 10), strconv.FormatInt(id/1000%1000, 10), strconv.FormatInt(id, 10))
 }
 
 func safeName(name string) bool {

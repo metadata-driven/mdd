@@ -16,7 +16,7 @@ func TestNilModelChains(t *testing.T) {
 	var ctx *Context
 
 	assertEqual(t, user.Manager().Manager().Login(), "")
-	assertEqual(t, user.Manager().ID(), uint64(0))
+	assertEqual(t, user.Manager().ID(), int64(0))
 	assertEqual(t, user.Manager().Context(), (*Context)(nil))
 	assertEqual(t, user.Orders().Filter("user", user).First(), (*Order)(nil))
 	assertEqual(t, ctx.Users().SetOrder("login").Count(), int64(0))
@@ -29,7 +29,7 @@ func TestNilModelChains(t *testing.T) {
 	err := app.Execute(nil, func(ctx *Context) {
 		user := ctx.Users().Add().SetLogin("alice")
 		assertEqual(t, user.Manager().Manager().Login(), "")
-		assertEqual(t, user.Manager().ID(), uint64(0))
+		assertEqual(t, user.Manager().ID(), int64(0))
 	})
 	if err != nil {
 		t.Fatal(err)

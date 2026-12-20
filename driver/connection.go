@@ -3,7 +3,6 @@ package driver
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/goldic/js"
 )
@@ -30,20 +29,20 @@ type Transaction interface {
 	// Get returns ErrNotFound when the record does not exist. Field values use
 	// the types described by DataType. Non-empty file values must be read
 	// within this transaction.
-	Get(table string, id uint64) (DataObject, error)
+	Get(table string, id int64) (DataObject, error)
 
 	// Set inserts a record and returns its generated ID when id is zero.
-	// For a nonzero ID it updates or creates that record and returns the ID.
+	// For a positive ID it updates or creates that record and returns the ID.
 	// Existing fields not present in values are preserved. Values use the types
 	// described by DataType. File values are consumed before Set returns.
-	Set(table string, id uint64, values DataObject) (uint64, error)
+	Set(table string, id int64, values DataObject) (int64, error)
 
 	// Increment adds each numeric value to the corresponding column of a record.
 	// A missing record is not an error. Supported columns are IDs, integers and decimals.
-	Increment(table string, id uint64, values DataObject) error
+	Increment(table string, id int64, values DataObject) error
 
 	// Delete removes a record. Deleting a missing record succeeds.
-	Delete(table string, id uint64) error
+	Delete(table string, id int64) error
 
 	// Fetch delivers the main record ID and field values in Query.Fields order.
 	// Values use the types described by DataType. A missing joined record supplies
@@ -54,7 +53,7 @@ type Transaction interface {
 	// Other callback errors are returned to the caller.
 	// Drivers that cannot apply Query.SQLFilters return ErrSQLUnsupported.
 	// Treat the query and its values as read-only for the duration of the call.
-	Fetch(*Query, func(id uint64, data []any) error) error
+	Fetch(*Query, func(id int64, data []any) error) error
 }
 
 // SQLTransaction supports native SQL statements.
@@ -84,8 +83,8 @@ var (
 	ErrBreak = errors.New("break")
 	// ErrNotFound indicates that a requested record does not exist.
 	ErrNotFound = notFoundError{}
-	// ErrIDOutOfRange indicates an ID outside the range 0..MaxID.
-	ErrIDOutOfRange = fmt.Errorf("driver: ID must be between 0 and %d", uint64(MaxID))
+	// ErrInvalidID indicates an invalid record ID or reference.
+	ErrInvalidID = errors.New("driver: invalid ID")
 	// ErrUniqueConflict indicates a write that violates a uniqueness constraint.
 	ErrUniqueConflict = errors.New("driver: unique constraint conflict")
 	// ErrSQLUnsupported indicates that the storage driver does not support native SQL.

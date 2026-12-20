@@ -11,7 +11,7 @@ import (
 	"github.com/metadata-driven/mdd/driver/internal/sqlquery"
 )
 
-func (t *transaction) Fetch(query *driver.Query, fn func(id uint64, data []any) error) error {
+func (t *transaction) Fetch(query *driver.Query, fn func(id int64, data []any) error) error {
 	if query == nil || fn == nil {
 		return fmt.Errorf("mysql: query and callback are required")
 	}

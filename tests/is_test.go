@@ -6,14 +6,14 @@ import (
 	"github.com/metadata-driven/mdd"
 )
 
-type comparisonID uint64
+type comparisonID int64
 
 func TestObjectIs(t *testing.T) {
 	app := NewApp()
 	t.Cleanup(func() { _ = app.Close() })
 
 	var alice *User
-	var aliceID uint64
+	var aliceID int64
 	err := app.Execute(nil, func(ctx *Context) {
 		alice = ctx.Users().Add().SetLogin("alice")
 		aliceID = alice.ID()

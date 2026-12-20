@@ -51,7 +51,7 @@ func queryValue(value any, parents []reflect.Value) any {
 	switch v := value.(type) {
 	case interface {
 		objectValue
-		ID() uint64
+		ID() int64
 	}:
 		return v.ID()
 	case EnumItem:
@@ -62,7 +62,7 @@ func queryValue(value any, parents []reflect.Value) any {
 	case *ObjectSet:
 		ids := v.IDs()
 		if ids == nil {
-			return []uint64{}
+			return []int64{}
 		}
 		return ids
 	case json.Marshaler:

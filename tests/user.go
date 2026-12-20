@@ -14,14 +14,14 @@ type User struct {
 var _ = mdd.RegisterModel[User](Meta, "user")
 
 func (ctx *Context) Users() *mdd.Set[User] { return mdd.NewSet[User](ctx) }
-func (ctx *Context) UserByID(id uint64) *User {
+func (ctx *Context) UserByID(id int64) *User {
 	return ctx.Users().Get(id)
 }
 
 func (ctx *Context) UserSuperAdmin() *User { return ctx.Users().Get(1) }
 
 func (u *User) Context() *Context           { return mdd.Ctx[Context](u) }
-func (u *User) ID() uint64                  { return mdd.ID(u) }
+func (u *User) ID() int64                   { return mdd.ID(u) }
 func (u *User) Created() time.Time          { return mdd.Attr[time.Time](u, "created") }
 func (u *User) Active() bool                { return mdd.Attr[bool](u, "active") }
 func (u *User) Login() string               { return mdd.Attr[string](u, "login") }

@@ -177,7 +177,7 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 	getters = append(getters, methodMember(name, "ID", model.Path()+".id", func(f *sourceFile) string {
 		call := f.qualify(runtimeImport, "ID")
 		obj := f.localName(receiver)
-		return fmt.Sprintf("func (%s *%s) ID() uint64 { return %s(%s) }", obj, name, call, obj)
+		return fmt.Sprintf("func (%s *%s) ID() int64 { return %s(%s) }", obj, name, call, obj)
 	}))
 	var setters []member
 	for _, attr := range model.Attrs() {
@@ -268,11 +268,9 @@ func (g *generator) attrType(file *sourceFile, info meta.TypeInfo) string {
 		typ = "*" + g.names[info.Model.Path()]
 	} else {
 		switch info.PrimitiveTypeName() {
-		case meta.TypeID:
-			typ = "uint64"
 		case meta.TypeBool:
 			typ = "bool"
-		case meta.TypeInt:
+		case meta.TypeID, meta.TypeInt:
 			typ = "int64"
 		case meta.TypeNumber:
 			typ = "float64"

@@ -94,7 +94,7 @@ func NewSQLQuery[T any, P interface {
 func ID[P interface {
 	*S
 	objectValue
-}, S any](obj P) uint64 {
+}, S any](obj P) int64 {
 	if obj == nil {
 		return 0
 	}

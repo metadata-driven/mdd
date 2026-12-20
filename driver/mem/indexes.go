@@ -68,7 +68,7 @@ func resolveUniqueIndexes(table *driver.Table) ([]uniqueIndex, error) {
 	return indexes, nil
 }
 
-func checkUnique(table string, indexes []uniqueIndex, rows map[uint64]driver.DataObject, id uint64, candidate driver.DataObject) error {
+func checkUnique(table string, indexes []uniqueIndex, rows map[int64]driver.DataObject, id int64, candidate driver.DataObject) error {
 	for _, idx := range indexes {
 		for otherID, row := range rows {
 			if otherID == id {

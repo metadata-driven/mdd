@@ -33,8 +33,8 @@ func (t *transaction) Rollback() {
 	t.dbTx.Rollback()
 }
 
-func (t *transaction) Get(entity string, id uint64) (obj driver.DataObject, err error) {
-	objects, err := t.MultiGet(entity, []uint64{id})
+func (t *transaction) Get(entity string, id int64) (obj driver.DataObject, err error) {
+	objects, err := t.MultiGet(entity, []int64{id})
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func (t *transaction) Get(entity string, id uint64) (obj driver.DataObject, err 
 	return nil, driver.ErrNotFound
 }
 
-func (t *transaction) MultiGet(entity string, ids []uint64) (objs []driver.DataObject, err error) {
+func (t *transaction) MultiGet(entity string, ids []int64) (objs []driver.DataObject, err error) {
 	if len(ids) == 0 {
 		return []driver.DataObject{}, nil
 	}
@@ -58,7 +58,7 @@ func (t *transaction) MultiGet(entity string, ids []uint64) (objs []driver.DataO
 	cc := table.Columns
 	q := bytes.NewBufferString("SELECT id")
 	values := make([]any, len(cc))
-	var id uint64
+	var id int64
 	scanArgs := make([]any, 1+len(cc))
 	scanArgs[0] = &id
 	for i, col := range cc {
@@ -74,13 +74,13 @@ func (t *transaction) MultiGet(entity string, ids []uint64) (objs []driver.DataO
 	q.WriteString(escName(entity))
 	q.WriteString(" WHERE id IN(")
 	for i, id := range ids {
-		if id > driver.MaxID {
-			return nil, driver.ErrIDOutOfRange
+		if id < 0 {
+			return nil, driver.ErrInvalidID
 		}
 		if i > 0 {
 			q.WriteByte(',')
 		}
-		q.WriteString(strconv.FormatUint(id, 10))
+		q.WriteString(strconv.FormatInt(id, 10))
 	}
 	q.WriteString(")")
 	//
@@ -109,9 +109,9 @@ func (t *transaction) MultiGet(entity string, ids []uint64) (objs []driver.DataO
 	return
 }
 
-func (t *transaction) Set(entity string, id uint64, data driver.DataObject) (uint64, error) {
-	if id > driver.MaxID {
-		return 0, driver.ErrIDOutOfRange
+func (t *transaction) Set(entity string, id int64, data driver.DataObject) (int64, error) {
+	if id < 0 {
+		return 0, driver.ErrInvalidID
 	}
 	tab := t.conn.scheme.TableByName(entity)
 	if tab == nil {
@@ -121,7 +121,7 @@ func (t *transaction) Set(entity string, id uint64, data driver.DataObject) (uin
 	var args []any
 	var updates []string
 	var updateArgs []any
-	if id != 0 {
+	if id > 0 {
 		columns = append(columns, "id")
 		placeholders = append(placeholders, "?")
 		args = append(args, id)
@@ -143,12 +143,12 @@ func (t *transaction) Set(entity string, id uint64, data driver.DataObject) (uin
 		columns = append(columns, escName(name))
 		placeholders = append(placeholders, "?")
 		args = append(args, value)
-		if id != 0 {
+		if id > 0 {
 			updates = append(updates, escName(name)+"=?")
 			updateArgs = append(updateArgs, value)
 		}
 	}
-	if id != 0 {
+	if id > 0 {
 		if len(updates) == 0 {
 			updates = append(updates, "id=id")
 		}
@@ -171,18 +171,14 @@ func (t *transaction) Set(entity string, id uint64, data driver.DataObject) (uin
 		return 0, writeError(err)
 	}
 	if id == 0 {
-		actual, err := result.LastInsertId()
-		if err != nil {
-			return 0, err
-		}
-		return uint64(actual), nil
+		return result.LastInsertId()
 	}
 	return id, nil
 }
 
-func (t *transaction) Increment(entity string, id uint64, data driver.DataObject) (err error) {
-	if id > driver.MaxID {
-		return driver.ErrIDOutOfRange
+func (t *transaction) Increment(entity string, id int64, data driver.DataObject) (err error) {
+	if id < 0 {
+		return driver.ErrInvalidID
 	}
 	// todo: prepare query; sort values for prepared-query
 	tab := t.conn.scheme.TableByName(entity)
@@ -210,8 +206,8 @@ func (t *transaction) Increment(entity string, id uint64, data driver.DataObject
 			if err != nil {
 				return fmt.Errorf("mysql: invalid ID increment for %s: %w", name, err)
 			}
-			// Unsigned addition rejects underflow. The signed column bounds the result.
-			fmt.Fprintf(expr, "CAST(%s AS UNSIGNED)+%d", name, delta)
+			// A negative result violates the column's NOT NULL constraint.
+			fmt.Fprintf(expr, "IF(%s+%d>=0,%s+%d,NULL)", name, delta, name, delta)
 		} else {
 			expr.WriteString(name)
 			expr.WriteString("+")
@@ -227,9 +223,9 @@ func (t *transaction) Increment(entity string, id uint64, data driver.DataObject
 	return
 }
 
-func (t *transaction) Delete(entity string, id uint64) (err error) {
-	if id > driver.MaxID {
-		return driver.ErrIDOutOfRange
+func (t *transaction) Delete(entity string, id int64) (err error) {
+	if id < 0 {
+		return driver.ErrInvalidID
 	}
 	if t.conn.scheme.TableByName(entity) == nil {
 		return fmt.Errorf("mysql: unknown table %q", entity)
@@ -263,23 +259,16 @@ func (t *transaction) readColumn(table string, col *driver.Column, value any) (a
 		return nil, nil
 	}
 	switch col.Type {
-	case driver.TypeID, driver.TypeFile:
-		var v sql.Null[uint64]
-		if err := v.Scan(value); err != nil {
-			return nil, err
-		}
-		if col.Type == driver.TypeFile {
-			return t.getFile(table, v.V, col.Name), nil
-		}
-		return v.V, nil
+	case driver.TypeID:
+		return driver.NormalizeValue(driver.TypeID, value)
+	case driver.TypeFile:
+		return t.getFile(table, value.(int64), col.Name), nil
 	case driver.TypeBoolean:
 		var v sql.NullBool
 		err := v.Scan(value)
 		return v.Bool, err
 	case driver.TypeInteger:
-		var v sql.NullInt64
-		err := v.Scan(value)
-		return v.Int64, err
+		return value, nil
 	case driver.TypeDatetime:
 		var v sql.NullTime
 		err := v.Scan(value)
@@ -311,13 +300,13 @@ func (t *transaction) readColumn(table string, col *driver.Column, value any) (a
 	}
 }
 
-func (t *transaction) getFile(table string, id uint64, field string) driver.File {
+func (t *transaction) getFile(table string, id int64, field string) driver.File {
 	return driver.NewFile(func() (io.ReadCloser, error) {
 		return t.readFile(table, id, field)
 	})
 }
 
-func (t *transaction) readFile(table string, id uint64, field string) (io.ReadCloser, error) {
+func (t *transaction) readFile(table string, id int64, field string) (io.ReadCloser, error) {
 	var data []byte
 	var size sql.NullInt64
 	column := escName(field)

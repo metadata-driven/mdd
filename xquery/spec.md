@@ -555,8 +555,8 @@ cursor(200)
 
 The cursor is the ID of the last record delivered in query order. The next
 query starts after that record with the same filters and sort order.
-`Query.Cursor` is a `uint64` with a maximum of `9223372036854775807`.
-Zero starts from the beginning.
+`Query.Cursor` is an `int64`. Positive values identify a record, zero starts
+from the beginning, and negative values are invalid.
 
 ---
 
@@ -619,7 +619,7 @@ type Query struct {
     Where  []Condition `json:"where,omitempty"`
     Order  []Order     `json:"order,omitempty"`
     Limit  int64       `json:"limit,omitempty"`
-    Cursor uint64         `json:"cursor,omitempty"`
+    Cursor int64          `json:"cursor,omitempty"`
 }
 
 type Field string
