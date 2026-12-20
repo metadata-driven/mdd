@@ -1,6 +1,9 @@
 package driver
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 // Decimal is an exact decimal value in base-10 notation.
 type Decimal = string
@@ -19,8 +22,11 @@ type JSON = any
 // map[string]any.
 type DataType int
 
+// MaxID is the largest record ID, reference or cursor supported by any driver.
+const MaxID = math.MaxInt64
+
 const (
-	// TypeID is an unsigned 64-bit record identifier or reference.
+	// TypeID is a record identifier or reference in the range 0..MaxID.
 	TypeID DataType = iota
 	// TypeBoolean is a Boolean value.
 	TypeBoolean

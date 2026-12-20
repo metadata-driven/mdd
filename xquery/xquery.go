@@ -567,7 +567,7 @@ func (p *parser) parseCursor() error {
 		return p.errorf(p.peek(), "cursor may appear only once")
 	}
 	t := p.peek()
-	n, err := strconv.ParseUint(t.text, 10, 64)
+	n, err := strconv.ParseUint(t.text, 10, 63)
 	if t.kind != tNumber || err != nil {
 		return p.errorf(t, "cursor must be a non-negative integer")
 	}

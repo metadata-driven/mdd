@@ -294,6 +294,9 @@ func (s *ObjectSet) SetCursor(id uint64) *ObjectSet {
 	if s == nil {
 		return nil
 	}
+	if id > driver.MaxID {
+		panic(driver.ErrIDOutOfRange)
+	}
 	s.query.Cursor = id
 	return s
 }

@@ -15,24 +15,32 @@ import (
 	"github.com/metadata-driven/mdd/driver"
 )
 
+// Connection provides access to a PostgreSQL database.
+type Connection struct {
+	scheme *driver.Database
+	db     *sql.DB
+}
+
 var _ = driver.Register(open, "postgres", "postgresql")
 
 // SQLTracer logs SQL statements without bound arguments at the debug level.
 // Configure it before opening a connection.
 var SQLTracer *slog.Logger
 
-func traceSQL(statement string) string {
-	if SQLTracer != nil {
-		SQLTracer.Debug("postgres: SQL statement", "sql", statement)
+// OpenTransaction starts a transaction controlled by ctx.
+func (c *Connection) OpenTransaction(ctx context.Context) (driver.Transaction, error) {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	return statement
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, dbError(err)
+	}
+	return &transaction{conn: c, dbTx: tx, ctx: ctx}, nil
 }
 
-// Connection provides access to a PostgreSQL database.
-type Connection struct {
-	scheme *driver.Database
-	db     *sql.DB
-}
+// Close releases the connection pool.
+func (c *Connection) Close() error { return c.db.Close() }
 
 func open(schema *driver.Database) (driver.Connection, error) {
 	u := schema.ConnectionURL()
@@ -68,12 +76,6 @@ func open(schema *driver.Database) (driver.Connection, error) {
 	if err := c.Rebase(); err != nil {
 		db.Close()
 		return nil, err
-	}
-	// Initialize the schema's lazy lookup maps before transactions can run concurrently.
-	schema.TableByName("")
-	for _, tab := range schema.Tables {
-		tab.ColumnByName("")
-		tab.IndexByName("")
 	}
 	return c, nil
 }
@@ -111,23 +113,6 @@ func createDatabase(u *url.URL) error {
 	return err
 }
 
-func quote(name string) string { return pq.QuoteIdentifier(name) }
-
-// Close releases the connection pool.
-func (c *Connection) Close() error { return c.db.Close() }
-
-// OpenTransaction starts a transaction controlled by ctx.
-func (c *Connection) OpenTransaction(ctx context.Context) (driver.Transaction, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	tx, err := c.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, dbError(err)
-	}
-	return &transaction{conn: c, dbTx: tx, ctx: ctx}, nil
-}
-
 func dbError(err error) error {
 	var e *pq.Error
 	if errors.As(err, &e) {
@@ -140,3 +125,12 @@ func dbError(err error) error {
 	}
 	return err
 }
+
+func traceSQL(statement string) string {
+	if SQLTracer != nil {
+		SQLTracer.Debug("postgres: SQL statement", "sql", statement)
+	}
+	return statement
+}
+
+func quote(name string) string { return pq.QuoteIdentifier(name) }

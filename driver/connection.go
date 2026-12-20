@@ -3,12 +3,10 @@ package driver
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/goldic/js"
 )
-
-// ConnectionConstructor opens a connection using the supplied database schema.
-type ConnectionConstructor = func(*Database) (Connection, error)
 
 // Connection provides access to a database through transactions.
 type Connection interface {
@@ -17,6 +15,9 @@ type Connection interface {
 	// Close releases the resources held by the connection.
 	Close() error
 }
+
+// ConnectionConstructor opens a connection using the supplied database schema.
+type ConnectionConstructor = func(*Database) (Connection, error)
 
 // Transaction reads and changes records within a driver transaction.
 // Call Commit or Rollback when the transaction is no longer needed.
@@ -83,6 +84,8 @@ var (
 	ErrBreak = errors.New("break")
 	// ErrNotFound indicates that a requested record does not exist.
 	ErrNotFound = notFoundError{}
+	// ErrIDOutOfRange indicates an ID outside the range 0..MaxID.
+	ErrIDOutOfRange = fmt.Errorf("driver: ID must be between 0 and %d", uint64(MaxID))
 	// ErrUniqueConflict indicates a write that violates a uniqueness constraint.
 	ErrUniqueConflict = errors.New("driver: unique constraint conflict")
 	// ErrSQLUnsupported indicates that the storage driver does not support native SQL.

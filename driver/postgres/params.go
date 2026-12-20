@@ -9,15 +9,6 @@ import (
 
 type params []any
 
-func (p *params) add(value any) string {
-	// database/sql rejects unsigned integers with the high bit set.
-	if id, ok := value.(uint64); ok {
-		value = strconv.FormatUint(id, 10)
-	}
-	*p = append(*p, value)
-	return "$" + strconv.Itoa(len(*p))
-}
-
 // bind numbers placeholders within each native expression independently.
 // PostgreSQL's numbered parameters take precedence over question marks, which
 // can also be JSONB operators.
@@ -61,6 +52,11 @@ func (p *params) bind(text string, args []any) (string, error) {
 	}
 	b.WriteString(text[start:])
 	return b.String(), nil
+}
+
+func (p *params) add(value any) string {
+	*p = append(*p, value)
+	return "$" + strconv.Itoa(len(*p))
 }
 
 // sqlTokens yields words, parameter markers and statement delimiters outside

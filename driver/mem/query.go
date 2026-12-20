@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math/big"
 	"reflect"
 	"sort"
@@ -15,219 +14,6 @@ import (
 	"github.com/metadata-driven/mdd/driver"
 	"github.com/metadata-driven/mdd/driver/internal/query"
 )
-
-func numeric(v any) (*big.Rat, error) {
-	s, ok := v.(string)
-	if !ok {
-		s = fmt.Sprint(v)
-	}
-	n, ok := new(big.Rat).SetString(s)
-	if !ok {
-		return nil, fmt.Errorf("mem: invalid numeric value %v", v)
-	}
-	return n, nil
-}
-
-func collectionNumber(v any) bool {
-	switch v.(type) {
-	case json.Number, float32, float64, int, int8, int16, int32, int64,
-		uint, uint8, uint16, uint32, uint64:
-		return true
-	default:
-		return false
-	}
-}
-
-func collectionMatches(value any, targets []any, requireAll bool) (bool, error) {
-	if value == nil {
-		return false, nil
-	}
-	if text, ok := value.(string); ok && text == "" {
-		return false, nil
-	}
-	items := reflect.ValueOf(value)
-	if items.Kind() != reflect.Slice && items.Kind() != reflect.Array {
-		return false, fmt.Errorf("mem: JSON collection must be an array")
-	}
-	for _, target := range targets {
-		found := false
-		for i := 0; i < items.Len(); i++ {
-			item := items.Index(i).Interface()
-			if collectionNumber(item) && collectionNumber(target) {
-				a, err := numeric(item)
-				if err != nil {
-					return false, err
-				}
-				b, err := numeric(target)
-				if err != nil {
-					return false, err
-				}
-				found = a.Cmp(b) == 0
-			} else {
-				switch v := item.(type) {
-				case nil:
-					found = target == nil
-				case string:
-					if t, ok := target.(string); ok {
-						found = v == t
-					}
-				case bool:
-					if t, ok := target.(bool); ok {
-						found = v == t
-					}
-				}
-			}
-			if found {
-				break
-			}
-		}
-		if found != requireAll {
-			return found, nil
-		}
-	}
-	return requireAll, nil
-}
-
-func compare(a, b any, typ driver.DataType) (int, error) {
-	if a == nil && b == nil {
-		return 0, nil
-	}
-	if a == nil {
-		return -1, nil
-	}
-	if b == nil {
-		return 1, nil
-	}
-	switch typ {
-	case driver.TypeID, driver.TypeInteger, driver.TypeDecimal:
-		if typ == driver.TypeID {
-			if x, ok := a.(uint64); ok {
-				if y, ok := b.(uint64); ok {
-					return cmp.Compare(x, y), nil
-				}
-			}
-		} else if typ == driver.TypeInteger {
-			if x, ok := a.(int64); ok {
-				if y, ok := b.(int64); ok {
-					return cmp.Compare(x, y), nil
-				}
-			}
-		}
-		x, err := numeric(a)
-		if err != nil {
-			return 0, err
-		}
-		y, err := numeric(b)
-		if err != nil {
-			return 0, err
-		}
-		return x.Cmp(y), nil
-	case driver.TypeBoolean:
-		x, ok := a.(bool)
-		if !ok {
-			return 0, fmt.Errorf("mem: invalid boolean %v", a)
-		}
-		y, ok := b.(bool)
-		if !ok {
-			return 0, fmt.Errorf("mem: invalid boolean %v", b)
-		}
-		if x == y {
-			return 0, nil
-		}
-		if !x {
-			return -1, nil
-		}
-		return 1, nil
-	case driver.TypeDatetime:
-		x, ok := a.(time.Time)
-		if !ok {
-			x = driver.Cast(a, driver.TypeDatetime, false).(time.Time)
-		}
-		y, ok := b.(time.Time)
-		if !ok {
-			y = driver.Cast(b, driver.TypeDatetime, false).(time.Time)
-		}
-		return x.Compare(y), nil
-	case driver.TypeBinary, driver.TypeFile:
-		if x, ok := a.([]byte); ok {
-			if y, ok := b.([]byte); ok {
-				return bytes.Compare(x, y), nil
-			}
-		}
-		asString := func(v any) string {
-			if b, ok := v.([]byte); ok {
-				return string(b)
-			}
-			return fmt.Sprint(v)
-		}
-		return strings.Compare(asString(a), asString(b)), nil
-	case driver.TypeString:
-		if x, ok := a.(string); ok {
-			if y, ok := b.(string); ok {
-				return strings.Compare(x, y), nil
-			}
-		}
-		return strings.Compare(fmt.Sprint(a), fmt.Sprint(b)), nil
-	default:
-		return 0, errorsUnsupportedType(typ)
-	}
-}
-func errorsUnsupportedType(typ driver.DataType) error {
-	return fmt.Errorf("mem: cannot compare type %d", typ)
-}
-
-func (t *transaction) Increment(table string, id uint64, values driver.DataObject) error {
-	tab, rows, err := t.table(table)
-	if err != nil {
-		return err
-	}
-	row, ok := rows[id]
-	if !ok {
-		return nil
-	}
-	updates := driver.DataObject{}
-	for name, delta := range values {
-		col := tab.ColumnByName(name)
-		if col == nil || (col.Type != driver.TypeInteger && col.Type != driver.TypeDecimal && col.Type != driver.TypeID) {
-			return fmt.Errorf("mem: cannot increment column %q", name)
-		}
-		left, err := numeric(row[name])
-		if err != nil {
-			return err
-		}
-		right, err := numeric(delta)
-		if err != nil {
-			return err
-		}
-		left.Add(left, right)
-		switch col.Type {
-		case driver.TypeInteger:
-			if !left.IsInt() || !left.Num().IsInt64() {
-				return fmt.Errorf("mem: integer overflow for %q", name)
-			}
-			updates[name] = left.Num().Int64()
-		case driver.TypeID:
-			if !left.IsInt() || !left.Num().IsUint64() {
-				return fmt.Errorf("mem: ID overflow for %q", name)
-			}
-			updates[name] = left.Num().Uint64()
-		case driver.TypeDecimal:
-			updates[name] = left.FloatString(col.Scale)
-		}
-	}
-	if indexes := t.conn.unique[tab]; len(indexes) != 0 {
-		candidate := copyObject(row)
-		maps.Copy(candidate, updates)
-		if err := checkUnique(table, indexes, rows, id, candidate); err != nil {
-			return err
-		}
-	}
-	maps.Copy(row, updates)
-	if len(updates) > 0 {
-		t.dirty = true
-	}
-	return nil
-}
 
 func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error {
 	if q == nil || fn == nil {
@@ -320,16 +106,21 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error
 	}
 	for i := range filters {
 		typ := filters[i].column.Type
-		if typ == driver.TypeBinary || typ == driver.TypeFile {
-			filters[i].values = make([]any, len(q.Filters[i].Values))
-			for j, value := range q.Filters[i].Values {
-				data, err := driver.FileBytes(value)
-				if err != nil {
-					return err
-				}
-				filters[i].values[j] = data
+		if typ != driver.TypeID && typ != driver.TypeBinary && typ != driver.TypeFile {
+			continue
+		}
+		values := make([]any, len(q.Filters[i].Values))
+		for j, value := range q.Filters[i].Values {
+			if typ == driver.TypeID {
+				values[j], err = driver.NormalizeValue(typ, value)
+			} else {
+				values[j], err = driver.FileBytes(value)
+			}
+			if err != nil {
+				return err
 			}
 		}
+		filters[i].values = values
 	}
 	sourceRows := make([]map[uint64]driver.DataObject, len(plan.Sources))
 	for i, source := range plan.Sources {
@@ -355,11 +146,7 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error
 		}
 		targetID, ok := reference.(uint64)
 		if !ok {
-			number, err := numeric(reference)
-			if err != nil || !number.IsInt() || !number.Num().IsUint64() {
-				return 0, nil, fmt.Errorf("mem: invalid join ID %v in %s", reference, join.Key)
-			}
-			targetID = number.Num().Uint64()
+			return 0, nil, fmt.Errorf("mem: invalid join ID %v in %s", reference, join.Key)
 		}
 		return targetID, sourceRows[source][targetID], nil
 	}
@@ -534,4 +321,165 @@ func (t *transaction) Fetch(q *driver.Query, fn func(uint64, []any) error) error
 		}
 	}
 	return nil
+}
+
+func compare(a, b any, typ driver.DataType) (int, error) {
+	if a == nil && b == nil {
+		return 0, nil
+	}
+	if a == nil {
+		return -1, nil
+	}
+	if b == nil {
+		return 1, nil
+	}
+	switch typ {
+	case driver.TypeID, driver.TypeInteger, driver.TypeDecimal:
+		if typ == driver.TypeID {
+			if x, ok := a.(uint64); ok {
+				if y, ok := b.(uint64); ok {
+					return cmp.Compare(x, y), nil
+				}
+			}
+		} else if typ == driver.TypeInteger {
+			if x, ok := a.(int64); ok {
+				if y, ok := b.(int64); ok {
+					return cmp.Compare(x, y), nil
+				}
+			}
+		}
+		x, err := numeric(a)
+		if err != nil {
+			return 0, err
+		}
+		y, err := numeric(b)
+		if err != nil {
+			return 0, err
+		}
+		return x.Cmp(y), nil
+	case driver.TypeBoolean:
+		x, ok := a.(bool)
+		if !ok {
+			return 0, fmt.Errorf("mem: invalid boolean %v", a)
+		}
+		y, ok := b.(bool)
+		if !ok {
+			return 0, fmt.Errorf("mem: invalid boolean %v", b)
+		}
+		if x == y {
+			return 0, nil
+		}
+		if !x {
+			return -1, nil
+		}
+		return 1, nil
+	case driver.TypeDatetime:
+		x, ok := a.(time.Time)
+		if !ok {
+			x = driver.Cast(a, driver.TypeDatetime, false).(time.Time)
+		}
+		y, ok := b.(time.Time)
+		if !ok {
+			y = driver.Cast(b, driver.TypeDatetime, false).(time.Time)
+		}
+		return x.Compare(y), nil
+	case driver.TypeBinary, driver.TypeFile:
+		if x, ok := a.([]byte); ok {
+			if y, ok := b.([]byte); ok {
+				return bytes.Compare(x, y), nil
+			}
+		}
+		asString := func(v any) string {
+			if b, ok := v.([]byte); ok {
+				return string(b)
+			}
+			return fmt.Sprint(v)
+		}
+		return strings.Compare(asString(a), asString(b)), nil
+	case driver.TypeString:
+		if x, ok := a.(string); ok {
+			if y, ok := b.(string); ok {
+				return strings.Compare(x, y), nil
+			}
+		}
+		return strings.Compare(fmt.Sprint(a), fmt.Sprint(b)), nil
+	default:
+		return 0, errorsUnsupportedType(typ)
+	}
+}
+
+func collectionMatches(value any, targets []any, requireAll bool) (bool, error) {
+	if value == nil {
+		return false, nil
+	}
+	if text, ok := value.(string); ok && text == "" {
+		return false, nil
+	}
+	items := reflect.ValueOf(value)
+	if items.Kind() != reflect.Slice && items.Kind() != reflect.Array {
+		return false, fmt.Errorf("mem: JSON collection must be an array")
+	}
+	for _, target := range targets {
+		found := false
+		for i := 0; i < items.Len(); i++ {
+			item := items.Index(i).Interface()
+			if collectionNumber(item) && collectionNumber(target) {
+				a, err := numeric(item)
+				if err != nil {
+					return false, err
+				}
+				b, err := numeric(target)
+				if err != nil {
+					return false, err
+				}
+				found = a.Cmp(b) == 0
+			} else {
+				switch v := item.(type) {
+				case nil:
+					found = target == nil
+				case string:
+					if t, ok := target.(string); ok {
+						found = v == t
+					}
+				case bool:
+					if t, ok := target.(bool); ok {
+						found = v == t
+					}
+				}
+			}
+			if found {
+				break
+			}
+		}
+		if found != requireAll {
+			return found, nil
+		}
+	}
+	return requireAll, nil
+}
+
+func numeric(v any) (*big.Rat, error) {
+	s, ok := v.(string)
+	if !ok {
+		s = fmt.Sprint(v)
+	}
+	n, ok := new(big.Rat).SetString(s)
+	if !ok {
+		return nil, fmt.Errorf("mem: invalid numeric value %v", v)
+	}
+	return n, nil
+}
+
+func collectionNumber(v any) bool {
+	switch v.(type) {
+	case json.Number, float32, float64, int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64:
+		return true
+	default:
+		return false
+	}
+}
+
+func errorsUnsupportedType(typ driver.DataType) error {
+	return fmt.Errorf("mem: cannot compare type %d", typ)
 }

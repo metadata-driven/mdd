@@ -8,9 +8,6 @@ import (
 	"strings"
 )
 
-// ErrFileConsumed indicates that a one-shot file reader cannot be reopened.
-var ErrFileConsumed = errors.New("driver: file reader cannot be reopened")
-
 // File is a lazy view of a binary attribute in a transaction.
 type File interface {
 	io.ReadCloser
@@ -24,6 +21,9 @@ type fileValue struct {
 	open   func() (io.ReadCloser, error)
 	reader io.ReadCloser
 }
+
+// ErrFileConsumed indicates that a one-shot file reader cannot be reopened.
+var ErrFileConsumed = errors.New("driver: file reader cannot be reopened")
 
 // NewFile accepts a string, byte slice, io.Reader, or reader factory.
 // A supplied reader is consumed at most once; strings, byte slices, and reader
@@ -90,6 +90,28 @@ func (b *fileValue) String() string {
 	return string(b.Bytes())
 }
 
+// Bytes reads the remaining value and closes its reader.
+// It returns nil for an absent value; an empty value returns an empty slice.
+func (b *fileValue) Bytes() []byte {
+	reader, err := b.getReader()
+	if err != nil {
+		panic(err)
+	}
+	if reader == nil {
+		return nil
+	}
+	defer func() {
+		if err := b.Close(); err != nil {
+			panic(err)
+		}
+	}()
+	data, err := io.ReadAll(b)
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
 // Read opens the value on first use and reads from the same stream thereafter.
 func (b *fileValue) Read(p []byte) (int, error) {
 	if len(p) == 0 {
@@ -136,26 +158,4 @@ func (b *fileValue) getReader() (io.ReadCloser, error) {
 		b.reader = reader
 	}
 	return b.reader, nil
-}
-
-// Bytes reads the remaining value and closes its reader.
-// It returns nil for an absent value; an empty value returns an empty slice.
-func (b *fileValue) Bytes() []byte {
-	reader, err := b.getReader()
-	if err != nil {
-		panic(err)
-	}
-	if reader == nil {
-		return nil
-	}
-	defer func() {
-		if err := b.Close(); err != nil {
-			panic(err)
-		}
-	}()
-	data, err := io.ReadAll(b)
-	if err != nil {
-		panic(err)
-	}
-	return data
 }

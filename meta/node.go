@@ -3,6 +3,7 @@ package meta
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 	"unicode"
@@ -524,7 +525,7 @@ func declaredItems[T Node](o *node) []T {
 				panic(fmt.Errorf("%s.id must not be null", entry.Path()))
 			}
 			if !validationInteger(raw, false) {
-				panic(fmt.Errorf("%s.id must be an unsigned integer", entry.Path()))
+				panic(fmt.Errorf("%s.id must be an unsigned integer no greater than %d", entry.Path(), uint64(math.MaxInt64)))
 			}
 			id = reflect.ValueOf(raw).Convert(reflect.TypeFor[uint64]()).Uint()
 		}

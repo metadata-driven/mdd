@@ -477,10 +477,14 @@ instance value is empty.
 
 ### Identifiers
 
-The parser automatically adds an unsigned 64-bit `id` attribute to every
+The parser automatically adds an `id` attribute to every
 model. The name `id` is reserved in `attrs`. Queries, templates, and
 indexes can use the generated attribute. Model references store the target
 record's ID.
+
+All IDs, including references, enum items, and predefined model items, have
+an inclusive maximum of `0x7fffffffffffffff` (`9223372036854775807`). Record IDs
+start at one. Zero represents an unset reference.
 
 ## Attributes
 
@@ -689,7 +693,7 @@ enum uses its path, for example `set<user.type>`.
 
 | Type | Meaning |
 | --- | --- |
-| `id` | Unsigned 64-bit identifier. |
+| `id` | Integer from `0` through `9223372036854775807`. |
 | `bool` | Boolean value. |
 | `int` | Signed integer. |
 | `number` | Exact numeric value with provider defaults. |
@@ -876,12 +880,11 @@ item's data identity and may require a migration. Items whose order may change,
 or whose IDs have already been persisted, should therefore declare `id`
 explicitly.
 
-For an enum, the effective ID is an unsigned 64-bit integer. Different
-enums may reuse the same IDs. A readable enum assignment is resolved by `name`,
-while a storage adapter persists the effective ID.
+Different enums may reuse the same IDs. A readable enum assignment is
+resolved by `name`, while a storage adapter persists the effective ID.
 
-For a predefined model item, the effective ID supplies the unsigned 64-bit
-record identifier. It must be unique in the model's canonical set. Reserve
+For a predefined model item, the effective ID supplies the record
+identifier. It must be unique in the model's canonical set. Reserve
 these IDs in persistent storage. Bootstrap uses an existing record with the
 same ID as the predefined item. Normalized item metadata exposes the effective
 ID even when the raw YAML omitted the `id` key.

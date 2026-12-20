@@ -39,6 +39,9 @@ func NormalizeValue(typ DataType, value any) (any, error) {
 	if isNil(value) {
 		return DefaultValue(typ), nil
 	}
+	if typ == TypeID {
+		return normalizeID(value)
+	}
 	if typ == TypeBinary {
 		if data, ok := value.([]byte); ok {
 			return data, nil
@@ -66,21 +69,6 @@ func NormalizeColumnValue(col *Column, value any) (any, error) {
 		}
 	}
 	return value, nil
-}
-
-func isNil(value any) bool {
-	switch value.(type) {
-	case nil:
-		return true
-	case uint64, int64, bool, string, time.Time, json.Number:
-		return false
-	}
-	v := reflect.ValueOf(value)
-	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		return v.IsNil()
-	}
-	return false
 }
 
 // JSONText serializes a JSON field; an absent value is stored as an empty string.
@@ -113,6 +101,22 @@ func Cast(value any, typ DataType, isCollection bool) any {
 		return castCollection(value, typ)
 	}
 	return castScalar(value, typ)
+}
+
+// ParseTime decodes a timestamp from a storage representation.
+func ParseTime(value string) (Time, error) {
+	for _, layout := range []string{
+		time.RFC3339Nano,
+		"2006-01-02T15:04:05.999999999",
+		"2006-01-02 15:04:05.999999999Z07:00",
+		"2006-01-02 15:04:05.999999999",
+		"2006-01-02",
+	} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed.UTC().Truncate(time.Microsecond), nil
+		}
+	}
+	return Time{}, fmt.Errorf("driver: invalid timestamp %q", value)
 }
 
 func castCollection(value any, typ DataType) any {
@@ -179,48 +183,11 @@ func castScalar(value any, typ DataType) any {
 	}
 	switch typ {
 	case TypeID:
-		switch v := value.(type) {
-		case interface{ ID() uint64 }:
-			return v.ID()
-		case uint64:
-			return v
-		case uint:
-			return uint64(v)
-		case uint32:
-			return uint64(v)
-		case uint16:
-			return uint64(v)
-		case uint8:
-			return uint64(v)
-		case int:
-			if v >= 0 {
-				return uint64(v)
-			}
-		case int64:
-			if v >= 0 {
-				return uint64(v)
-			}
-		case int32:
-			if v >= 0 {
-				return uint64(v)
-			}
-		case int16:
-			if v >= 0 {
-				return uint64(v)
-			}
-		case int8:
-			if v >= 0 {
-				return uint64(v)
-			}
-		case string:
-			if n, err := strconv.ParseUint(v, 10, 64); err == nil {
-				return n
-			}
-		case json.Number:
-			if n, err := strconv.ParseUint(string(v), 10, 64); err == nil {
-				return n
-			}
+		id, err := normalizeID(value)
+		if err != nil {
+			panic(err)
 		}
+		return id
 	case TypeInteger:
 		switch v := value.(type) {
 		case int64:
@@ -354,18 +321,45 @@ func castScalar(value any, typ DataType) any {
 	panic(fmt.Errorf("driver: cannot cast %T to data type %d", value, typ))
 }
 
-// ParseTime decodes a timestamp from a storage representation.
-func ParseTime(value string) (Time, error) {
-	for _, layout := range []string{
-		time.RFC3339Nano,
-		"2006-01-02T15:04:05.999999999",
-		"2006-01-02 15:04:05.999999999Z07:00",
-		"2006-01-02 15:04:05.999999999",
-		"2006-01-02",
-	} {
-		if parsed, err := time.Parse(layout, value); err == nil {
-			return parsed.UTC().Truncate(time.Microsecond), nil
+func normalizeID(value any) (uint64, error) {
+	var id uint64
+	switch v := value.(type) {
+	case uint64:
+		id = v
+	case interface{ ID() uint64 }:
+		id = v.ID()
+	case string:
+		return strconv.ParseUint(v, 10, 63)
+	case json.Number:
+		return strconv.ParseUint(string(v), 10, 63)
+	default:
+		n := reflect.ValueOf(value)
+		switch n.Kind() {
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			id = uint64(n.Int())
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+			id = n.Uint()
+		default:
+			return 0, fmt.Errorf("driver: cannot cast %T to ID", value)
 		}
 	}
-	return Time{}, fmt.Errorf("driver: invalid timestamp %q", value)
+	if id > MaxID {
+		return 0, ErrIDOutOfRange
+	}
+	return id, nil
+}
+
+func isNil(value any) bool {
+	switch value.(type) {
+	case nil:
+		return true
+	case uint64, int64, bool, string, time.Time, json.Number:
+		return false
+	}
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	}
+	return false
 }

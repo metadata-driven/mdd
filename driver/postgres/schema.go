@@ -10,8 +10,6 @@ import (
 	"github.com/metadata-driven/mdd/driver/internal/rename"
 )
 
-const maxID = "18446744073709551615"
-
 // Rebase applies all schema changes in one transaction.
 func (c *Connection) Rebase() error {
 	plan, err := rename.Build(c.scheme, nil, nil)
@@ -52,11 +50,7 @@ func (c *Connection) Rebase() error {
 			}
 		}
 		if !tables[table.Name] {
-			// Keep the owned sequence and its default, but allow explicit uint64 IDs.
-			if _, err := tx.Exec("CREATE TABLE " + name + " (id bigserial PRIMARY KEY)"); err != nil {
-				return dbError(err)
-			}
-			if _, err := tx.Exec("ALTER TABLE " + name + " ALTER COLUMN id TYPE numeric(20,0), ADD CHECK (id BETWEEN 1 AND " + maxID + ")"); err != nil {
+			if _, err := tx.Exec("CREATE TABLE " + name + " (id bigserial PRIMARY KEY CHECK (id > 0))"); err != nil {
 				return dbError(err)
 			}
 		}
@@ -68,28 +62,6 @@ func (c *Connection) Rebase() error {
 		}
 	}
 	return dbError(tx.Commit())
-}
-
-// PostgreSQL silently truncates identifiers longer than 63 bytes.
-func validName(name string) bool {
-	return name != "" && len(name) <= 63 && !strings.ContainsRune(name, 0)
-}
-
-func readNames(tx *sql.Tx, query string, args ...any) (map[string]bool, error) {
-	rows, err := tx.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	names := make(map[string]bool)
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		names[name] = true
-	}
-	return names, rows.Err()
 }
 
 func rebaseColumns(tx *sql.Tx, table *driver.Table, renames []rename.Pair) error {
@@ -119,8 +91,8 @@ func rebaseColumns(tx *sql.Tx, table *driver.Table, renames []rename.Pair) error
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if id := columns["id"]; id.typ != "numeric(20,0)" || !id.requiredWithDefault {
-		return fmt.Errorf("expected a generated numeric(20,0) primary key named id")
+	if id := columns["id"]; id.typ != "bigint" || !id.requiredWithDefault {
+		return fmt.Errorf("expected a generated bigint primary key named id")
 	}
 	for _, pair := range renames {
 		if !validName(pair.From) || !validName(pair.To) {
@@ -157,44 +129,6 @@ func rebaseColumns(tx *sql.Tx, table *driver.Table, renames []rename.Pair) error
 		_, err = tx.Exec("ALTER TABLE " + name + " " + strings.Join(additions, ", "))
 	}
 	return err
-}
-
-func columnType(col *driver.Column) (typ, def string, err error) {
-	switch col.Type {
-	case driver.TypeID:
-		return "numeric(20,0)", "0 CHECK (" + quote(col.Name) + " BETWEEN 0 AND " + maxID + ")", nil
-	case driver.TypeBoolean:
-		return "boolean", "false", nil
-	case driver.TypeInteger:
-		return "bigint", "0", nil
-	case driver.TypeDecimal:
-		if col.Precision == 0 && col.Scale == 0 {
-			return "numeric", "0", nil
-		}
-		if col.Precision < 1 || col.Precision > 1000 || col.Scale < 0 || col.Scale > col.Precision {
-			return "", "", fmt.Errorf("invalid decimal precision %d or scale %d", col.Precision, col.Scale)
-		}
-		return fmt.Sprintf("numeric(%d,%d)", col.Precision, col.Scale), "0", nil
-	case driver.TypeDatetime:
-		return "timestamp with time zone", "'1970-01-01 00:00:00+00'", nil
-	case driver.TypeString:
-		if col.Length < 0 {
-			return "", "", fmt.Errorf("invalid string length %d", col.Length)
-		}
-		if col.Length > 0 {
-			return fmt.Sprintf("character varying(%d)", col.Length), "''", nil
-		}
-		return "text", "''", nil
-	case driver.TypeBinary, driver.TypeFile:
-		if col.Type == driver.TypeBinary && col.Length < 0 {
-			return "", "", fmt.Errorf("invalid binary length %d", col.Length)
-		}
-		return "bytea", "''", nil
-	case driver.TypeJSON:
-		return "jsonb", "'null'::jsonb", nil
-	default:
-		return "", "", fmt.Errorf("unsupported type %d", col.Type)
-	}
 }
 
 func rebaseIndexes(tx *sql.Tx, table *driver.Table) error {
@@ -253,4 +187,64 @@ func rebaseIndexes(tx *sql.Tx, table *driver.Table) error {
 		}
 	}
 	return nil
+}
+
+func columnType(col *driver.Column) (typ, def string, err error) {
+	switch col.Type {
+	case driver.TypeID:
+		return "bigint", "0 CHECK (" + quote(col.Name) + " >= 0)", nil
+	case driver.TypeBoolean:
+		return "boolean", "false", nil
+	case driver.TypeInteger:
+		return "bigint", "0", nil
+	case driver.TypeDecimal:
+		if col.Precision == 0 && col.Scale == 0 {
+			return "numeric", "0", nil
+		}
+		if col.Precision < 1 || col.Precision > 1000 || col.Scale < 0 || col.Scale > col.Precision {
+			return "", "", fmt.Errorf("invalid decimal precision %d or scale %d", col.Precision, col.Scale)
+		}
+		return fmt.Sprintf("numeric(%d,%d)", col.Precision, col.Scale), "0", nil
+	case driver.TypeDatetime:
+		return "timestamp with time zone", "'1970-01-01 00:00:00+00'", nil
+	case driver.TypeString:
+		if col.Length < 0 {
+			return "", "", fmt.Errorf("invalid string length %d", col.Length)
+		}
+		if col.Length > 0 {
+			return fmt.Sprintf("character varying(%d)", col.Length), "''", nil
+		}
+		return "text", "''", nil
+	case driver.TypeBinary, driver.TypeFile:
+		if col.Type == driver.TypeBinary && col.Length < 0 {
+			return "", "", fmt.Errorf("invalid binary length %d", col.Length)
+		}
+		return "bytea", "''", nil
+	case driver.TypeJSON:
+		return "jsonb", "'null'::jsonb", nil
+	default:
+		return "", "", fmt.Errorf("unsupported type %d", col.Type)
+	}
+}
+
+func readNames(tx *sql.Tx, query string, args ...any) (map[string]bool, error) {
+	rows, err := tx.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := make(map[string]bool)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names[name] = true
+	}
+	return names, rows.Err()
+}
+
+// PostgreSQL silently truncates identifiers longer than 63 bytes.
+func validName(name string) bool {
+	return name != "" && len(name) <= 63 && !strings.ContainsRune(name, 0)
 }

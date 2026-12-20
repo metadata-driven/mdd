@@ -8,14 +8,14 @@ import (
 	"github.com/metadata-driven/mdd/driver"
 )
 
-type Pair struct {
-	From string
-	To   string
-}
-
 type Plan struct {
 	Tables  map[string]Pair   // by current table name
 	Columns map[string][]Pair // by current table name
+}
+
+type Pair struct {
+	From string
+	To   string
 }
 
 // Build rejects rename declarations that would claim the same storage object.
@@ -63,6 +63,26 @@ func Build(schema *driver.Database, tableKey, columnKey func(string) string) (Pl
 	return plan, nil
 }
 
+// Pending reports whether the old object can be moved without replacing an object.
+func (p Pair) Pending(oldExists, newExists bool) (bool, error) {
+	if oldExists && newExists {
+		return false, fmt.Errorf("cannot rename %q to %q: both names exist", p.From, p.To)
+	}
+	return oldExists, nil
+}
+
+// Move changes the key of a map entry while preserving its value.
+func Move[T any](values map[string]T, pair Pair) (bool, error) {
+	value, oldExists := values[pair.From]
+	_, newExists := values[pair.To]
+	pending, err := pair.Pending(oldExists, newExists)
+	if pending {
+		values[pair.To] = value
+		delete(values, pair.From)
+	}
+	return pending, err
+}
+
 func validate(pairs []Pair, key func(string) string) ([]Pair, error) {
 	if key == nil {
 		key = func(name string) string { return name }
@@ -88,24 +108,4 @@ func validate(pairs []Pair, key func(string) string) ([]Pair, error) {
 		result = append(result, pair)
 	}
 	return result, nil
-}
-
-// Pending reports whether the old object can be moved without replacing an object.
-func (p Pair) Pending(oldExists, newExists bool) (bool, error) {
-	if oldExists && newExists {
-		return false, fmt.Errorf("cannot rename %q to %q: both names exist", p.From, p.To)
-	}
-	return oldExists, nil
-}
-
-// Move changes the key of a map entry while preserving its value.
-func Move[T any](values map[string]T, pair Pair) (bool, error) {
-	value, oldExists := values[pair.From]
-	_, newExists := values[pair.To]
-	pending, err := pair.Pending(oldExists, newExists)
-	if pending {
-		values[pair.To] = value
-		delete(values, pair.From)
-	}
-	return pending, err
 }

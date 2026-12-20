@@ -185,10 +185,7 @@ func validationInteger(value any, signed bool) bool {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return signed || number.Int() >= 0
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		if signed {
-			return number.Uint() <= math.MaxInt64
-		}
-		return true
+		return number.Uint() <= math.MaxInt64
 	default:
 		return false
 	}

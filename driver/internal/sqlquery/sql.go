@@ -13,47 +13,6 @@ import (
 	"github.com/metadata-driven/mdd/driver/internal/query"
 )
 
-// Column qualifies a column with its generated source alias.
-func Column(c query.Column, quote func(string) string) string {
-	return sourceAlias(c.Source, quote) + "." + quote(c.Name)
-}
-
-func sourceAlias(source int, quote func(string) string) string {
-	return quote("j" + strconv.Itoa(source))
-}
-
-// From builds the FROM clause and all left joins with generated aliases.
-// SQL filters use j0 as the stable alias for the primary table.
-func From(p *query.Plan, quote func(string) string) string {
-	var sql strings.Builder
-	sql.WriteString(quote(p.Sources[0].Table.Name) + " AS " + sourceAlias(0, quote))
-	for i, source := range p.Sources[1:] {
-		alias := sourceAlias(i+1, quote)
-		parent := sourceAlias(source.Parent, quote)
-		sql.WriteString(" LEFT JOIN " + quote(source.Table.Name) + " AS " + alias)
-		sql.WriteString(" ON " + parent + "." + quote(source.Key) + "=" + alias + "." + quote("id"))
-	}
-	return sql.String()
-}
-
-// FileID selects the record ID for a non-empty file to support lazy reads.
-func FileID(id, size string) string {
-	return "CASE WHEN " + size + " > 0 THEN " + id + " END"
-}
-
-// SelectFields renders the selected columns in query order.
-func SelectFields(p *query.Plan, quote, fileSize func(string) string) []string {
-	columns := make([]string, len(p.Fields))
-	for i, field := range p.Fields {
-		expr := Column(field, quote)
-		if field.Type == driver.TypeFile {
-			expr = FileID(sourceAlias(field.Source, quote)+"."+quote("id"), fileSize(expr))
-		}
-		columns[i] = expr
-	}
-	return columns
-}
-
 // Result holds query rows with the underlying SQL rows closed.
 type Result struct {
 	plan *query.Plan
@@ -111,18 +70,6 @@ func (r *Result) Deliver(decode func(string, *driver.Column, any) (any, error), 
 		}
 	}
 	return nil
-}
-
-// AppendSQLFilters adds parenthesized predicates in SQL binding order.
-func AppendSQLFilters(where []string, args []any, filters []driver.SQLExpression) ([]string, []any, error) {
-	for _, filter := range filters {
-		if strings.TrimSpace(filter.Text) == "" {
-			return nil, nil, errors.New("empty SQL predicate")
-		}
-		where = append(where, "("+filter.Text+"\n)")
-		args = append(args, filter.Args...)
-	}
-	return where, args, nil
 }
 
 // FetchRows buffers SQL rows and closes them before calling fn.
@@ -194,4 +141,57 @@ func ReadExecResult(result sql.Result, lastInsertID, affectedRows *int64) error 
 		*affectedRows = count
 	}
 	return nil
+}
+
+// From builds the FROM clause and all left joins with generated aliases.
+// SQL filters use j0 as the stable alias for the primary table.
+func From(p *query.Plan, quote func(string) string) string {
+	var sql strings.Builder
+	sql.WriteString(quote(p.Sources[0].Table.Name) + " AS " + sourceAlias(0, quote))
+	for i, source := range p.Sources[1:] {
+		alias := sourceAlias(i+1, quote)
+		parent := sourceAlias(source.Parent, quote)
+		sql.WriteString(" LEFT JOIN " + quote(source.Table.Name) + " AS " + alias)
+		sql.WriteString(" ON " + parent + "." + quote(source.Key) + "=" + alias + "." + quote("id"))
+	}
+	return sql.String()
+}
+
+// SelectFields renders the selected columns in query order.
+func SelectFields(p *query.Plan, quote, fileSize func(string) string) []string {
+	columns := make([]string, len(p.Fields))
+	for i, field := range p.Fields {
+		expr := Column(field, quote)
+		if field.Type == driver.TypeFile {
+			expr = FileID(sourceAlias(field.Source, quote)+"."+quote("id"), fileSize(expr))
+		}
+		columns[i] = expr
+	}
+	return columns
+}
+
+// AppendSQLFilters adds parenthesized predicates in SQL binding order.
+func AppendSQLFilters(where []string, args []any, filters []driver.SQLExpression) ([]string, []any, error) {
+	for _, filter := range filters {
+		if strings.TrimSpace(filter.Text) == "" {
+			return nil, nil, errors.New("empty SQL predicate")
+		}
+		where = append(where, "("+filter.Text+"\n)")
+		args = append(args, filter.Args...)
+	}
+	return where, args, nil
+}
+
+// Column qualifies a column with its generated source alias.
+func Column(c query.Column, quote func(string) string) string {
+	return sourceAlias(c.Source, quote) + "." + quote(c.Name)
+}
+
+// FileID selects the record ID for a non-empty file to support lazy reads.
+func FileID(id, size string) string {
+	return "CASE WHEN " + size + " > 0 THEN " + id + " END"
+}
+
+func sourceAlias(source int, quote func(string) string) string {
+	return quote("j" + strconv.Itoa(source))
 }

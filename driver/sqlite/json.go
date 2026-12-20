@@ -38,26 +38,6 @@ func jsonCollectionMatch(requireAll bool) func(*sqlite.FunctionContext, []sqldri
 	}
 }
 
-func decodeJSON(data string) (any, error) {
-	if data == "" {
-		return nil, nil
-	}
-	decoder := json.NewDecoder(strings.NewReader(data))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return nil, errors.New("multiple JSON values")
-		}
-		return nil, err
-	}
-	return value, nil
-}
-
 // collectionMatches compares JSON array elements without losing numeric precision.
 func collectionMatches(document, candidates string, requireAll bool) (bool, error) {
 	decode := func(text string) ([]any, error) {
@@ -108,4 +88,24 @@ func collectionMatches(document, candidates string, requireAll bool) (bool, erro
 		}
 	}
 	return requireAll, nil
+}
+
+func decodeJSON(data string) (any, error) {
+	if data == "" {
+		return nil, nil
+	}
+	decoder := json.NewDecoder(strings.NewReader(data))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("multiple JSON values")
+		}
+		return nil, err
+	}
+	return value, nil
 }

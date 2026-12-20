@@ -93,29 +93,29 @@ func (t *Database) ConnectionURL() *url.URL {
 }
 
 // TableByName returns the named table, or nil if it is absent.
-func (t *Database) TableByName(name string) *Table {
-	if t.tablesByName == nil {
-		t.tablesByName = make(map[string]*Table, len(t.Tables))
-		for _, table := range t.Tables {
-			if table != nil && t.tablesByName[table.Name] == nil {
-				t.tablesByName[table.Name] = table
-			}
+func (d *Database) TableByName(name string) *Table {
+	if d.tablesByName != nil {
+		return d.tablesByName[name]
+	}
+	for _, table := range d.Tables {
+		if table != nil && table.Name == name {
+			return table
 		}
 	}
-	return t.tablesByName[name]
+	return nil
 }
 
 // ColumnByName returns the named column, or nil if it is absent.
 func (t *Table) ColumnByName(name string) *Column {
-	if t.columnsByName == nil {
-		t.columnsByName = make(map[string]*Column, len(t.Columns))
-		for _, column := range t.Columns {
-			if column != nil && t.columnsByName[column.Name] == nil {
-				t.columnsByName[column.Name] = column
-			}
+	if t.columnsByName != nil {
+		return t.columnsByName[name]
+	}
+	for _, column := range t.Columns {
+		if column != nil && column.Name == name {
+			return column
 		}
 	}
-	return t.columnsByName[name]
+	return nil
 }
 
 // ColumnsByName returns columns in the supplied order, with nil for missing names.
@@ -129,15 +129,15 @@ func (t *Table) ColumnsByName(name ...string) []*Column {
 
 // IndexByName returns the named index, or nil if it is absent.
 func (t *Table) IndexByName(name string) *Index {
-	if t.indexesByName == nil {
-		t.indexesByName = make(map[string]*Index, len(t.Indexes))
-		for _, index := range t.Indexes {
-			if index != nil && t.indexesByName[index.Name] == nil {
-				t.indexesByName[index.Name] = index
-			}
+	if t.indexesByName != nil {
+		return t.indexesByName[name]
+	}
+	for _, index := range t.Indexes {
+		if index != nil && index.Name == name {
+			return index
 		}
 	}
-	return t.indexesByName[name]
+	return nil
 }
 
 // IndexColumns returns the index's columns in order, or nil if the index is absent.
@@ -147,9 +147,5 @@ func (t *Table) IndexColumns(idxName string) []*Column {
 	if idx == nil {
 		return nil
 	}
-	cols := make([]*Column, len(idx.Columns))
-	for i, colName := range idx.Columns {
-		cols[i] = t.ColumnByName(colName)
-	}
-	return cols
+	return t.ColumnsByName(idx.Columns...)
 }

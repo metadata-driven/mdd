@@ -555,8 +555,8 @@ cursor(200)
 
 The cursor is the ID of the last record delivered in query order. The next
 query starts after that record with the same filters and sort order.
-`Query.Cursor` is a `uint64`; zero starts from the beginning. The supported ID
-range at execution time depends on the driver.
+`Query.Cursor` is a `uint64` with a maximum of `9223372036854775807`.
+Zero starts from the beginning.
 
 ---
 

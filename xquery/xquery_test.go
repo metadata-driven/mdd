@@ -99,11 +99,11 @@ func TestNumericLiteralPrecision(t *testing.T) {
 	}
 }
 
-func TestUnsignedCursor(t *testing.T) {
-	const src = `from(users) cursor(18446744073709551615)`
+func TestMaxCursor(t *testing.T) {
+	const src = `from(users) cursor(9223372036854775807)`
 	q, err := Parse(src)
 	require(t, err == nil, "Parse returned an error: ", err)
-	assertEqual(t, q.Cursor, uint64(math.MaxUint64))
+	assertEqual(t, q.Cursor, uint64(math.MaxInt64))
 	assertEqual(t, q.String(), src)
 }
 
@@ -201,7 +201,7 @@ func TestErrors(t *testing.T) {
 		{"zero limit", `from(a) limit(0)`, "positive integer"},
 		{"fractional limit", `from(a) limit(1.5)`, "positive integer"},
 		{"limit overflow", `from(a) limit(9223372036854775808)`, "positive integer"},
-		{"cursor overflow", `from(a) cursor(18446744073709551616)`, "non-negative integer"},
+		{"cursor overflow", `from(a) cursor(9223372036854775808)`, "non-negative integer"},
 		{"negative cursor", `from(a) cursor(-1)`, "non-negative integer"},
 		{"fractional cursor", `from(a) cursor(1.5)`, "non-negative integer"},
 		{"malformed exponent", `from(a) where(n = 1e+)`, "invalid number"},

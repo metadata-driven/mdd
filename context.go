@@ -208,6 +208,12 @@ func (ctx *Context) readRow(tab *metaTable, id uint64) driver.DataObject {
 		return nil
 	}
 	check(err)
+	// Drivers store collections as JSON and do not know their element types.
+	for _, name := range tab.idCollections {
+		if values := row[name]; values != nil {
+			row[name] = driver.Cast(values, driver.TypeID, true)
+		}
+	}
 	return row
 }
 
@@ -265,6 +271,9 @@ func (ctx *Context) txFetch(
 func parseSQLID(value any) (uint64, error) {
 	switch v := value.(type) {
 	case uint64:
+		if v > driver.MaxID {
+			return 0, driver.ErrIDOutOfRange
+		}
 		return v, nil
 	case int64:
 		if v >= 0 {
@@ -275,7 +284,7 @@ func parseSQLID(value any) (uint64, error) {
 	case nil:
 		return 0, errors.New("SQL query returned a NULL ID")
 	}
-	id, err := strconv.ParseUint(fmt.Sprint(value), 10, 64)
+	id, err := strconv.ParseUint(fmt.Sprint(value), 10, 63)
 	if err != nil {
 		return 0, fmt.Errorf("SQL query returned an invalid ID: %w", err)
 	}
@@ -431,6 +440,9 @@ func (ctx *Context) rollback() {
 }
 
 func (ctx *Context) newObject(tab *metaTable, id uint64) *object {
+	if id > driver.MaxID {
+		panic(driver.ErrIDOutOfRange)
+	}
 	if id == 0 {
 		ctx.checkWritable()
 	} else {
@@ -462,7 +474,7 @@ func (ctx *Context) AttrByUID(uid string) *Attribute {
 		return nil
 	}
 	idText, name, ok := strings.Cut(tail, "-")
-	id, err := strconv.ParseUint(idText, 10, 64)
+	id, err := strconv.ParseUint(idText, 10, 63)
 	if !ok || err != nil || id == 0 || strconv.FormatUint(id, 10) != idText || name == "" {
 		return nil
 	}

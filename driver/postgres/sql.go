@@ -24,14 +24,6 @@ func (t *transaction) FetchSQL(statement string, args []any, fn func([]any) erro
 	return dbError(sqlquery.FetchRows(rows, readSQLValue, fn))
 }
 
-func readSQLValue(col *sql.ColumnType, value any) (any, error) {
-	// lib/pq returns NUMERIC and other unrecognized text types as bytes.
-	if data, ok := value.([]byte); ok && col.DatabaseTypeName() != "BYTEA" {
-		return string(data), nil
-	}
-	return value, nil
-}
-
 func (t *transaction) ExecSQL(statement string, args []any, lastInsertID, affectedRows *int64) error {
 	statement = strings.TrimSpace(statement)
 	if statement == "" {
@@ -104,4 +96,12 @@ func returningID(statement string) (string, error) {
 		return statement, nil
 	}
 	return statement[:end] + "\nRETURNING id", nil
+}
+
+func readSQLValue(col *sql.ColumnType, value any) (any, error) {
+	// lib/pq returns NUMERIC and other unrecognized text types as bytes.
+	if data, ok := value.([]byte); ok && col.DatabaseTypeName() != "BYTEA" {
+		return string(data), nil
+	}
+	return value, nil
 }

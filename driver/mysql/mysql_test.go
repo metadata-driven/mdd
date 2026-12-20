@@ -36,7 +36,7 @@ func newTestConn(t *testing.T) *testConnection {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("CREATE TABLE `" + table + "` (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY)"); err != nil {
+	if _, err := db.Exec("CREATE TABLE `" + table + "` (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY)"); err != nil {
 		_ = db.Close()
 		t.Fatal(err)
 	}

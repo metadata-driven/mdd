@@ -349,22 +349,23 @@ func castCollectionQueryValues(attr *metaAttribute, values []any) []any {
 // Database and Table may be nil when the model has no corresponding storage.
 // Attrs maps attribute names to their metadata and primary source tables.
 type metaTable struct {
-	Name        string
-	Model       meta.Model
-	SourceName  string
-	Source      meta.Source
-	Database    *driver.Database
-	Table       *driver.Table
-	Attrs       map[string]*metaAttribute
-	defaults    driver.DataObject
-	items       map[uint64]driver.DataObject // Fields fixed by metadata for each predefined ID.
-	factory     objectFactory
-	storage     []*metaTable
-	created     *metaAttribute
-	updated     *metaAttribute
-	title       Template
-	description Template
-	icon        Template
+	Name          string
+	Model         meta.Model
+	SourceName    string
+	Source        meta.Source
+	Database      *driver.Database
+	Table         *driver.Table
+	Attrs         map[string]*metaAttribute
+	defaults      driver.DataObject
+	items         map[uint64]driver.DataObject // Fields fixed by metadata for each predefined ID.
+	factory       objectFactory
+	storage       []*metaTable
+	idCollections []string
+	created       *metaAttribute
+	updated       *metaAttribute
+	title         Template
+	description   Template
+	icon          Template
 }
 
 type metaAttribute struct {
@@ -442,8 +443,8 @@ func (s *schema) convert() (err error) {
 	}
 	for _, enum := range cfg.Enums() {
 		for _, item := range enum.Items() {
-			if item.ID() == 0 {
-				return fmt.Errorf("schema: %s has invalid uint64 id 0", item.Path())
+			if id := item.ID(); id == 0 || id > driver.MaxID {
+				return fmt.Errorf("schema: %s has invalid ID %d", item.Path(), id)
 			}
 		}
 	}
@@ -452,11 +453,11 @@ func (s *schema) convert() (err error) {
 			return err
 		}
 	}
-	for _, database := range s.databases {
-		database.TableByName("")
-		for _, table := range database.Tables {
-			table.ColumnByName("")
-			table.IndexByName("")
+	for _, d := range s.databases {
+		d.TableByName("")
+		for _, t := range d.Tables {
+			t.ColumnByName("")
+			t.IndexByName("")
 		}
 	}
 	return nil
@@ -580,6 +581,9 @@ func (s *schema) convertModel(model meta.Model) error {
 		}
 		storage.Table.Columns = append(storage.Table.Columns, col)
 		field.column = col
+		if info := attr.Type(); info.Collection && info.StorageType() == meta.TypeID {
+			storage.idCollections = append(storage.idCollections, col.Name)
+		}
 		if literal := attr.DefaultValue(); literal != nil {
 			value, err := itemValue(attr, literal)
 			if err != nil {
@@ -624,12 +628,12 @@ func (s *schema) convertModel(model meta.Model) error {
 		var names []string
 		for _, attr := range idx.Attrs() {
 			name := attr.Name()
-			if name != "id" && columnByName(table, name) == nil {
+			if name != "id" && table.ColumnByName(name) == nil {
 				return fmt.Errorf("schema: index %s requires column %q in table %q in source %q", idx.Path(), name, table.Name, idx.Source().Name())
 			}
 			names = append(names, name)
 		}
-		if indexByName(table, idx.Name()) != nil {
+		if table.IndexByName(idx.Name()) != nil {
 			return fmt.Errorf("schema: duplicate index %s", idx.Path())
 		}
 		table.Indexes = append(table.Indexes, &driver.Index{Name: idx.Name(), Type: indexType, Columns: names, Options: copyOptions(idx.Options())})
@@ -654,8 +658,8 @@ func (s *schema) convertModel(model meta.Model) error {
 	}
 	for _, item := range items {
 		id := item.ID()
-		if id == 0 {
-			return fmt.Errorf("schema: %s has invalid uint64 id 0", item.Path())
+		if id == 0 || id > driver.MaxID {
+			return fmt.Errorf("schema: %s has invalid ID %d", item.Path(), id)
 		}
 		if _, exists := tab.items[id]; exists {
 			return fmt.Errorf("schema: %s has duplicate id %d", item.Path(), id)
@@ -735,22 +739,4 @@ func itemScalarValue(info meta.TypeInfo, v any) (any, error) {
 		return info.ResolveItemID(v)
 	}
 	return v, nil
-}
-
-func columnByName(table *driver.Table, name string) *driver.Column {
-	for _, col := range table.Columns {
-		if col.Name == name {
-			return col
-		}
-	}
-	return nil
-}
-
-func indexByName(table *driver.Table, name string) *driver.Index {
-	for _, index := range table.Indexes {
-		if index.Name == name {
-			return index
-		}
-	}
-	return nil
 }

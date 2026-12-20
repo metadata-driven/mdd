@@ -18,6 +18,21 @@ GOWORK=off go test ./...
 
 The root suite includes MySQL tests that expect a local `testdb` database.
 
+## IDs
+
+The Go API uses `uint64` for record IDs, references, enum IDs and cursors.
+The maximum is `driver.MaxID` (`0x7fffffffffffffff`, or `9223372036854775807`).
+Zero requests a generated ID on insert, clears a reference or starts a query
+at the beginning. Stored records have positive IDs.
+
+PostgreSQL and MySQL store IDs and references in signed `bigint` columns.
+SQLite uses `INTEGER`. Before opening an incompatible schema, check that all
+IDs fit this range and migrate the ID and reference columns, preserving
+primary keys and automatic ID generation. SQLite reference columns need a
+`CHECK` that requires non-negative integer storage. Rebuild tables missing
+that constraint before using `Increment` on references, since SQLite can
+promote an overflowing integer sum to `REAL`.
+
 ## PostgreSQL
 
 Import `github.com/metadata-driven/mdd/driver/postgres` for its registration
@@ -39,8 +54,7 @@ On open, the driver creates missing tables and columns in the current schema
 and reconciles its own indexes. It leaves extra columns in place. If a stored
 column has an incompatible type, migrate the column before reopening the source.
 
-IDs and references use `numeric(20,0)` to cover the full `uint64` range. A
-PostgreSQL sequence generates positive IDs and the driver skips IDs already
+A `bigserial` primary key generates positive IDs. The driver skips IDs already
 used by explicit inserts. Decimals use `numeric`, UTC timestamps use
 `timestamptz`, binary values and files use `bytea`, and JSON and collections
 use `jsonb`. Files load on first read inside the transaction.
@@ -180,8 +194,9 @@ returns the set. To continue a list, take the last delivered record's ID and
 pass it to `SetCursor` on the next request with the same filters and order.
 A full page can be followed by an empty page.
 
-MDD prepares table, column, and index lookup maps after building the storage
-schema.
+MDD calls `Database.BuildLookups` after assembling all models and before
+opening any connections. Table, column and index lookups only read the
+schema. During assembly they search the slices directly.
 
 `Joins` adds left joins to tables in the same database. Each `QueryJoin` specifies
 the parent `Source`, its local `Column`, the target `Table`, and the resulting
@@ -1110,8 +1125,9 @@ provides both `FetchSQL` and `ExecSQL`. For other drivers,
 column order and use Go types based on the SQL result types. Text is `string`,
 binary data is `[]byte`, and `NULL` is `nil`. MySQL returns unsigned integers
 as `uint64` and `DECIMAL` values as strings to preserve precision. PostgreSQL
-returns `numeric` values (including IDs) and `jsonb` as strings. SQLite uses
-its storage types, including `int64` for `INTEGER` and `float64` for `REAL`.
+returns `numeric` and `jsonb` as strings. Both drivers return `bigint` IDs as
+`int64`. SQLite uses its storage types, including `int64` for `INTEGER` and
+`float64` for `REAL`.
 When several MDD types share a physical SQL type, as with SQLite booleans and
 integers, `FetchSQL` uses the physical type.
 

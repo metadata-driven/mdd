@@ -7,6 +7,14 @@ import (
 	"github.com/metadata-driven/mdd/driver"
 )
 
+// Plan contains sources in join order, selected columns, and the main table's optional index.
+type Plan struct {
+	Sources []Source
+	Fields  []Column
+	Index   *driver.Index
+	aliases map[string]int
+}
+
 // Source is the main table or a left join to a previously resolved source.
 type Source struct {
 	Table  *driver.Table
@@ -20,16 +28,11 @@ type Column struct {
 	Source int
 }
 
-// Plan contains sources in join order, selected columns, and the main table's optional index.
-type Plan struct {
-	Sources []Source
-	Fields  []Column
-	Index   *driver.Index
-	aliases map[string]int
-}
-
 // Resolve validates every join, including joins unused by filters or ordering.
 func Resolve(database *driver.Database, q *driver.Query) (*Plan, error) {
+	if q.Cursor > driver.MaxID {
+		return nil, fmt.Errorf("cursor %d: %w", q.Cursor, driver.ErrIDOutOfRange)
+	}
 	table := database.TableByName(q.Table)
 	if table == nil {
 		return nil, fmt.Errorf("unknown table %q", q.Table)

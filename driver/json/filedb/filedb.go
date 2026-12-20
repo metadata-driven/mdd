@@ -96,6 +96,50 @@ func Open(schema *driver.Database, codec Codec) (driver.Connection, error) {
 	return conn, nil
 }
 
+// Normalize converts YAML maps to maps with string keys recursively.
+func Normalize(v any) (any, error) {
+	switch x := v.(type) {
+	case map[interface{}]interface{}:
+		m := map[string]any{}
+		for k, v := range x {
+			s, ok := k.(string)
+			if !ok {
+				return nil, errors.New("filedb: non-string object key")
+			}
+			v, e := Normalize(v)
+			if e != nil {
+				return nil, e
+			}
+			m[s] = v
+		}
+		return m, nil
+	case map[string]any:
+		m := map[string]any{}
+		for k, v := range x {
+			v, e := Normalize(v)
+			if e != nil {
+				return nil, e
+			}
+			m[k] = v
+		}
+		return m, nil
+	case []any:
+		a := make([]any, len(x))
+		for i, v := range x {
+			v, e := Normalize(v)
+			if e != nil {
+				return nil, e
+			}
+			a[i] = v
+		}
+		return a, nil
+	case json.Number:
+		return x, nil
+	default:
+		return v, nil
+	}
+}
+
 func renameDocument(document map[string]any, plan rename.Plan) (bool, error) {
 	changed := false
 	for _, pair := range plan.Tables {
@@ -121,27 +165,6 @@ func renameDocument(document map[string]any, plan rename.Plan) (bool, error) {
 	return changed, nil
 }
 
-func filePath(connection string) (string, error) {
-	u, err := url.Parse(connection)
-	if err != nil {
-		return "", err
-	}
-	if u.Host != "" {
-		return "", fmt.Errorf("filedb: host %q is not supported", u.Host)
-	}
-	if u.RawQuery != "" || u.Fragment != "" {
-		return "", errors.New("filedb: query and fragment are not supported")
-	}
-	p := u.Path
-	if u.Opaque != "" {
-		p = u.Opaque
-	}
-	if p == "" {
-		return "", errors.New("filedb: file path is required")
-	}
-	return p, nil
-}
-
 func decode(schema *driver.Database, document map[string]any, snapshot *mem.Snapshot) error {
 	for name, value := range document {
 		table := schema.TableByName(name)
@@ -156,7 +179,7 @@ func decode(schema *driver.Database, document map[string]any, snapshot *mem.Snap
 			if !ok {
 				return fmt.Errorf("table %s: record must be an object", name)
 			}
-			id, err := uintValue(record["id"])
+			id, err := strconv.ParseUint(fmt.Sprint(record["id"]), 10, 63)
 			if err != nil || id == 0 {
 				return fmt.Errorf("table %s: invalid id %v", name, record["id"])
 			}
@@ -185,49 +208,7 @@ func decode(schema *driver.Database, document map[string]any, snapshot *mem.Snap
 	}
 	return nil
 }
-func uintValue(v any) (uint64, error) { return strconv.ParseUint(fmt.Sprint(v), 10, 64) }
-func decodeValue(v any, typ driver.DataType) (any, error) {
-	if v == nil {
-		return nil, nil
-	}
-	switch typ {
-	case driver.TypeID:
-		return uintValue(v)
-	case driver.TypeInteger:
-		return strconv.ParseInt(fmt.Sprint(v), 10, 64)
-	case driver.TypeDecimal:
-		if value, ok := v.(string); ok {
-			return value, nil
-		}
-		return fmt.Sprint(v), nil
-	case driver.TypeDatetime:
-		switch value := v.(type) {
-		case string:
-			return driver.ParseTime(value)
-		case time.Time:
-			return value.UTC(), nil
-		default:
-			return nil, fmt.Errorf("timestamp expected, got %T", v)
-		}
-	case driver.TypeBinary, driver.TypeFile:
-		s, ok := v.(string)
-		if !ok {
-			return nil, errors.New("binary value must be a base64 string")
-		}
-		return base64.StdEncoding.DecodeString(s)
-	case driver.TypeJSON:
-		return v, nil
-	case driver.TypeBoolean:
-		if _, ok := v.(bool); !ok {
-			return nil, errors.New("boolean value expected")
-		}
-	case driver.TypeString:
-		if _, ok := v.(string); !ok {
-			return nil, errors.New("string value expected")
-		}
-	}
-	return v, nil
-}
+
 func encode(schema *driver.Database, snapshot *mem.Snapshot) (map[string]any, error) {
 	doc := map[string]any{}
 	for name, rows := range snapshot.Tables {
@@ -272,46 +253,66 @@ func encode(schema *driver.Database, snapshot *mem.Snapshot) (map[string]any, er
 	return doc, nil
 }
 
-// Normalize converts YAML maps to maps with string keys recursively.
-func Normalize(v any) (any, error) {
-	switch x := v.(type) {
-	case map[interface{}]interface{}:
-		m := map[string]any{}
-		for k, v := range x {
-			s, ok := k.(string)
-			if !ok {
-				return nil, errors.New("filedb: non-string object key")
-			}
-			v, e := Normalize(v)
-			if e != nil {
-				return nil, e
-			}
-			m[s] = v
-		}
-		return m, nil
-	case map[string]any:
-		m := map[string]any{}
-		for k, v := range x {
-			v, e := Normalize(v)
-			if e != nil {
-				return nil, e
-			}
-			m[k] = v
-		}
-		return m, nil
-	case []any:
-		a := make([]any, len(x))
-		for i, v := range x {
-			v, e := Normalize(v)
-			if e != nil {
-				return nil, e
-			}
-			a[i] = v
-		}
-		return a, nil
-	case json.Number:
-		return x, nil
-	default:
-		return v, nil
+func decodeValue(v any, typ driver.DataType) (any, error) {
+	if v == nil {
+		return nil, nil
 	}
+	switch typ {
+	case driver.TypeID:
+		return driver.NormalizeValue(driver.TypeID, v)
+	case driver.TypeInteger:
+		return strconv.ParseInt(fmt.Sprint(v), 10, 64)
+	case driver.TypeDecimal:
+		if value, ok := v.(string); ok {
+			return value, nil
+		}
+		return fmt.Sprint(v), nil
+	case driver.TypeDatetime:
+		switch value := v.(type) {
+		case string:
+			return driver.ParseTime(value)
+		case time.Time:
+			return value.UTC(), nil
+		default:
+			return nil, fmt.Errorf("timestamp expected, got %T", v)
+		}
+	case driver.TypeBinary, driver.TypeFile:
+		s, ok := v.(string)
+		if !ok {
+			return nil, errors.New("binary value must be a base64 string")
+		}
+		return base64.StdEncoding.DecodeString(s)
+	case driver.TypeJSON:
+		return v, nil
+	case driver.TypeBoolean:
+		if _, ok := v.(bool); !ok {
+			return nil, errors.New("boolean value expected")
+		}
+	case driver.TypeString:
+		if _, ok := v.(string); !ok {
+			return nil, errors.New("string value expected")
+		}
+	}
+	return v, nil
+}
+
+func filePath(connection string) (string, error) {
+	u, err := url.Parse(connection)
+	if err != nil {
+		return "", err
+	}
+	if u.Host != "" {
+		return "", fmt.Errorf("filedb: host %q is not supported", u.Host)
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("filedb: query and fragment are not supported")
+	}
+	p := u.Path
+	if u.Opaque != "" {
+		p = u.Opaque
+	}
+	if p == "" {
+		return "", errors.New("filedb: file path is required")
+	}
+	return p, nil
 }
