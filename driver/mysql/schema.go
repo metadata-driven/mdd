@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 
 	"github.com/goldic/js"
@@ -193,7 +194,7 @@ func (t *transaction) TableColumns(tableName string) (cols []*dbColumnInfo) {
 	for _, vv := range t.queryAll(fmt.Sprintf("SHOW COLUMNS FROM %s", escName(tableName))) {
 		cols = append(cols, &dbColumnInfo{
 			Name:     vv.Eq(0).String(),
-			Type:     strings.ToLower(vv.Eq(1).String()),
+			Type:     integerDisplayWidth.ReplaceAllString(strings.ToLower(vv.Eq(1).String()), "${1}"),
 			Nullable: strings.EqualFold(vv.Eq(2).String(), "YES"),
 		})
 	}
@@ -458,3 +459,6 @@ func recoverError(err *error) {
 		}
 	}
 }
+
+// Integer display widths do not change storage size or signedness.
+var integerDisplayWidth = regexp.MustCompile(`^(tinyint|smallint|mediumint|int|bigint)\([0-9]+\)`)

@@ -31,6 +31,8 @@ Custom drivers and application callbacks must use `int64` for IDs and
 `[]int64` for lists of IDs.
 
 PostgreSQL and MySQL store IDs and references in signed `bigint` columns.
+The MySQL driver ignores integer display widths when comparing schema types,
+while preserving signedness and other type attributes.
 SQLite uses `INTEGER`. Before opening an incompatible schema, check that all
 IDs fit in a signed 64-bit integer. Migrate the ID and reference columns
 while preserving primary keys and automatic ID generation. SQLite reference columns need a
