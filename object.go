@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"math/big"
 	"net/http"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -744,32 +744,7 @@ func equalDecimal(a, b any) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	x, xExp := normDecimal(primitiveNumber(a))
-	y, yExp := normDecimal(primitiveNumber(b))
-	return x == y && xExp == yExp
-}
-
-// normDecimal represents a decimal as signed digits times a power of ten.
-// Keep the exponent separate so large powers never require padding the digits.
-func normDecimal(text string) (string, int64) {
-	var exponent int64
-	if i := strings.IndexAny(text, "eE"); i >= 0 {
-		n, err := strconv.ParseInt(text[i+1:], 10, 32)
-		if err != nil {
-			return text, 0
-		}
-		text, exponent = text[:i], n
-	}
-	unsigned, negative := strings.CutPrefix(text, "-")
-	whole, fraction, _ := strings.Cut(unsigned, ".")
-	digits := strings.TrimLeft(whole+fraction, "0")
-	if digits == "" {
-		return "0", 0
-	}
-	significant := strings.TrimRight(digits, "0")
-	exponent += int64(len(digits) - len(significant) - len(fraction))
-	if negative {
-		significant = "-" + significant
-	}
-	return significant, exponent
+	v1, ok1 := new(big.Rat).SetString(primitiveNumber(a))
+	v2, ok2 := new(big.Rat).SetString(primitiveNumber(b))
+	return ok1 && ok2 && v1.Cmp(v2) == 0
 }
