@@ -447,6 +447,9 @@ func (o *node) attributeLayout() attributeLayout {
 			if name == "id" {
 				panic(fmt.Errorf("%s.name: id is reserved for the generated model identifier", location))
 			}
+			if attr.parsedType.name == TypeID {
+				panic(fmt.Errorf("%s.type: %q is reserved for the generated model identifier", location, attr.parsedType.expression()))
+			}
 			if attrs[name] {
 				panic(fmt.Errorf("duplicate attrs name %q in %s", name, o.Path()))
 			}

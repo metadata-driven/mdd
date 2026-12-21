@@ -24,7 +24,7 @@ models:
     set: entries
     attrs:
       - {name: numbers, type: 'number[]'}
-      - {name: ids, type: 'id[]'}
+      - {name: related, type: 'entry[]'}
       - {name: times, type: 'datetime[]'}
       - {name: binaries, type: 'binary[]'}
       - {name: labels, type: 'string[]'}
@@ -38,13 +38,13 @@ models:
 	err = app.Execute(nil, func(ctx *collectionContext) {
 		entry := ctx.NewSet("entries").Add()
 		entry.Set("numbers", []float64{1.25, 2.5})
-		entry.Set("ids", []int64{12, 112})
+		entry.Set("related", []int64{12, 112})
 		entry.Set("times", []time.Time{moment})
 		entry.Set("binaries", [][]byte{[]byte("hello"), {}})
 		entry.Set("labels", []string{"", "test"})
 		for _, query := range []string{
 			"where(numbers &= 1.25, 2.5)",
-			"where(ids &= 12, 112)",
+			"where(related &= 12, 112)",
 			`where(times &= "2025-01-02T03:04:05Z")`,
 			`where(binaries &= "hello", "")`,
 			`where(labels &= "", test)`,
