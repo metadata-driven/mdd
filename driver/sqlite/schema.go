@@ -41,7 +41,7 @@ func (c *Connection) rebase() error {
 				oldIndexPrefix = managedIndexPrefix(oldTable)
 			}
 		}
-		_, err = tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS "+quote(table.Name)+" (id INTEGER PRIMARY KEY AUTOINCREMENT)")
+		_, err = tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS "+quote(table.Name)+" ("+idColumnDefinition+")")
 		if err != nil {
 			return lockError(err)
 		}
@@ -52,6 +52,7 @@ func (c *Connection) rebase() error {
 		cols := map[string]string{}
 		colNames := map[string]string{}
 		nullable := false
+		otherPrimaryKey := false
 		for rows.Next() {
 			var cid, nn, pk, hidden int
 			var name, typ string
@@ -63,6 +64,9 @@ func (c *Connection) rebase() error {
 			key := sqliteName(name)
 			cols[key] = strings.ToUpper(typ)
 			colNames[key] = name
+			if key != "id" && pk != 0 {
+				otherPrimaryKey = true
+			}
 			if key != "id" && nn == 0 && hidden == 0 {
 				nullable = true
 			}
@@ -71,6 +75,9 @@ func (c *Connection) rebase() error {
 		rows.Close()
 		if e != nil {
 			return e
+		}
+		if _, ok := cols["id"]; !ok {
+			return fmt.Errorf("sqlite: table %q: missing id column", table.Name)
 		}
 		for _, pair := range plan.Columns[table.Name] {
 			oldKey, newKey := sqliteName(pair.From), sqliteName(pair.To)
@@ -127,8 +134,11 @@ func (c *Connection) rebase() error {
 			}
 			cols[key] = expected
 		}
-		if nullable {
-			if err = migrateNotNull(ctx, tx, table, cols); err != nil {
+		if nullable || cols["id"] != "INTEGER" {
+			if otherPrimaryKey {
+				return fmt.Errorf("sqlite: cannot replace a different primary key on %s", table.Name)
+			}
+			if err = rebuildTable(ctx, tx, table, cols); err != nil {
 				return err
 			}
 		}
@@ -250,16 +260,23 @@ func renameTable(ctx context.Context, tx *sql.Tx, pair rename.Pair) (string, err
 
 var unsupportedTableConstraint = regexp.MustCompile(`(?i)\b(CHECK|COLLATE|UNIQUE|REFERENCES|GENERATED|WITHOUT|STRICT)\b`)
 
-// migrateNotNull rebuilds an ordinary managed table in the same transaction.
-func migrateNotNull(ctx context.Context, tx *sql.Tx, table *driver.Table, existing map[string]string) error {
+// rebuildTable converts the primary key and normalizes nullable columns in one transaction.
+func rebuildTable(ctx context.Context, tx *sql.Tx, table *driver.Table, existing map[string]string) error {
 	if len(existing) != len(table.Columns)+1 {
 		return fmt.Errorf("sqlite: cannot migrate %s with unmanaged columns", table.Name)
 	}
 	var definition string
-	if err := tx.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", table.Name).Scan(&definition); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name=? COLLATE NOCASE", table.Name).Scan(&definition); err != nil {
 		return err
 	}
-	if !strings.Contains(strings.ToUpper(definition), "AUTOINCREMENT") || unsupportedTableConstraint.MatchString(definition) {
+	// Reference checks are recreated by columnType.
+	for _, col := range table.Columns {
+		if col.Type == driver.TypeID {
+			definition = strings.ReplaceAll(definition, referenceCheck(col.Name), "")
+		}
+	}
+	if unsupportedTableConstraint.MatchString(definition) ||
+		(existing["id"] == "INTEGER" && !strings.Contains(strings.ToUpper(definition), "AUTOINCREMENT")) {
 		return fmt.Errorf("sqlite: cannot safely migrate custom table %s", table.Name)
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
@@ -303,15 +320,17 @@ func migrateNotNull(ctx context.Context, tx *sql.Tx, table *driver.Table, existi
 			return err
 		}
 	}
-	rows, err = tx.QueryContext(ctx, "SELECT type, sql FROM sqlite_master WHERE tbl_name=? AND type IN ('index','trigger')", table.Name)
+	// Non-INTEGER primary keys have an implicit index with no CREATE statement.
+	rows, err = tx.QueryContext(ctx, `SELECT sql FROM sqlite_master
+		WHERE tbl_name=? COLLATE NOCASE AND type IN ('index','trigger')
+		AND name NOT IN (SELECT name FROM pragma_index_list(?) WHERE origin='pk')`, table.Name, table.Name)
 	if err != nil {
 		return err
 	}
 	var objects []string
 	for rows.Next() {
-		var kind string
 		var sqlText sql.NullString
-		if err = rows.Scan(&kind, &sqlText); err != nil {
+		if err = rows.Scan(&sqlText); err != nil {
 			rows.Close()
 			return err
 		}
@@ -326,15 +345,11 @@ func migrateNotNull(ctx context.Context, tx *sql.Tx, table *driver.Table, existi
 	if err != nil {
 		return err
 	}
-	var seq sql.NullInt64
-	err = tx.QueryRowContext(ctx, "SELECT seq FROM sqlite_sequence WHERE name=?", table.Name).Scan(&seq)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
 	temp := fmt.Sprintf("_mdd_migrate_%d", memoryID.Add(1))
-	defs := []string{"id INTEGER PRIMARY KEY AUTOINCREMENT"}
+	defs := []string{idColumnDefinition}
 	names := []string{"id"}
-	values := []string{"id"}
+	// NULL would silently allocate a new ID. Make SQLite reject it instead.
+	values := []string{"COALESCE(id, '')"}
 	for _, col := range table.Columns {
 		def, err := columnType(col)
 		if err != nil {
@@ -343,15 +358,24 @@ func migrateNotNull(ctx context.Context, tx *sql.Tx, table *driver.Table, existi
 		name := quote(col.Name)
 		defs = append(defs, name+" "+def)
 		names = append(names, name)
-		defaultSQL := strings.SplitN(def, " DEFAULT ", 2)[1]
+		_, defaultSQL, _ := strings.Cut(def, " DEFAULT ")
+		defaultSQL, _, _ = strings.Cut(defaultSQL, " CHECK (")
 		value := "COALESCE(" + name + "," + defaultSQL + ")"
 		if col.Type == driver.TypeJSON {
 			value = "CASE WHEN " + name + " IS NULL OR " + name + "='null' THEN '' ELSE " + name + " END"
 		}
 		values = append(values, value)
 	}
+	// Creating the first AUTOINCREMENT table also creates sqlite_sequence.
+	if _, err = tx.ExecContext(ctx, "CREATE TABLE "+quote(temp)+" ("+strings.Join(defs, ",")+")"); err != nil {
+		return lockError(err)
+	}
+	var seq sql.NullInt64
+	err = tx.QueryRowContext(ctx, "SELECT seq FROM sqlite_sequence WHERE name=? COLLATE NOCASE", table.Name).Scan(&seq)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	for _, query := range []string{
-		"CREATE TABLE " + quote(temp) + " (" + strings.Join(defs, ",") + ")",
 		"INSERT INTO " + quote(temp) + " (" + strings.Join(names, ",") + ") SELECT " + strings.Join(values, ",") + " FROM " + quote(table.Name),
 		"DROP TABLE " + quote(table.Name),
 		"ALTER TABLE " + quote(temp) + " RENAME TO " + quote(table.Name),
@@ -376,13 +400,13 @@ func migrateNotNull(ctx context.Context, tx *sql.Tx, table *driver.Table, existi
 	return nil
 }
 
+const idColumnDefinition = "id INTEGER PRIMARY KEY AUTOINCREMENT"
 const maxDecimalPrecision = 10
 
 func columnType(c *driver.Column) (string, error) {
 	switch c.Type {
 	case driver.TypeID:
-		name := quote(c.Name)
-		return "INTEGER NOT NULL DEFAULT 0 CHECK (typeof(" + name + ") = 'integer' AND " + name + " >= 0)", nil
+		return "INTEGER NOT NULL DEFAULT 0 " + referenceCheck(c.Name), nil
 	case driver.TypeBoolean, driver.TypeInteger:
 		return "INTEGER NOT NULL DEFAULT 0", nil
 	case driver.TypeDecimal:
@@ -408,6 +432,11 @@ func columnType(c *driver.Column) (string, error) {
 	default:
 		return "", fmt.Errorf("sqlite: unknown column type %d", c.Type)
 	}
+}
+
+func referenceCheck(column string) string {
+	name := quote(column)
+	return "CHECK (typeof(" + name + ") = 'integer' AND " + name + " >= 0)"
 }
 
 func managedIndexPrefix(table string) string {

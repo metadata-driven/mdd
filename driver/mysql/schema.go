@@ -119,8 +119,12 @@ func (c *Connection) Rebase() (err error) {
 			tx.RenameColumn(tab.Name, pair.From, pair.To)
 		}
 		dbCols := tx.columnsByName(tab.Name)
-		if id := dbCols["id"]; id == nil || id.Type != "bigint" {
-			return fmt.Errorf("mysql: table %q: expected a bigint primary key named id", tab.Name)
+		id := dbCols["id"]
+		if id == nil {
+			return fmt.Errorf("mysql: table %q: missing id column", tab.Name)
+		}
+		if id.Type != "bigint" {
+			tx.exec("ALTER TABLE " + escName(tab.Name) + " MODIFY COLUMN " + escName(id.Name) + " " + idColumnDefinition)
 		}
 		for _, col := range tab.Columns {
 			if col.Name == "" {
@@ -238,8 +242,8 @@ func (t *transaction) TableIndexes(tableName string) (idxs []*dbIndexInfo) {
 
 func (t *transaction) CreateTable(tableName string) {
 	t.exec(fmt.Sprintf(
-		"CREATE TABLE IF NOT EXISTS %s(`id` BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY)",
-		escName(tableName),
+		"CREATE TABLE IF NOT EXISTS %s(`id` %s PRIMARY KEY)",
+		escName(tableName), idColumnDefinition,
 	))
 }
 
@@ -357,6 +361,8 @@ func (t *transaction) normalizeNullColumn(table string, col *driver.Column, null
 	}
 	t.exec("UPDATE " + escName(table) + " SET " + column + " = " + fallback + " WHERE " + condition)
 }
+
+const idColumnDefinition = "BIGINT NOT NULL AUTO_INCREMENT"
 
 func dbColumnDefinition(col *driver.Column) string {
 	switch col.Type {
