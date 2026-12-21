@@ -1,8 +1,8 @@
-# MDD for Go
+# MDD for Go — Metadata-Driven Development Framework
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/metadata-driven/mdd.svg)](https://pkg.go.dev/github.com/metadata-driven/mdd)
 
-MDD for Go is a framework that implements the [Metadata-Driven Development (MDD) approach](https://github.com/metadata-driven/spec). It provides a runtime for models, transactions, queries, storage, templates, and application logic.
+Define application models, relationships, and storage sources in YAML and implement business logic in Go. MDD for Go provides a runtime for transactions, queries, storage access, and templates. The metadata follows the [MDD specification](https://github.com/metadata-driven/spec).
 
 ## What is MDD?
 
