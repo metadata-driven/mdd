@@ -107,6 +107,7 @@ models:
           - name: admin
             title: Administrator
             icon: 😎
+
           - name: customer
             title: Customer
             icon: 👤

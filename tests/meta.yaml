@@ -11,6 +11,7 @@ sources:
   - name: main
     title: In-memory storage
     conn: 'mem:'
+
   - name: files
     title: File storage
     conn: 'files:/tmp/mdd-storage'
@@ -22,10 +23,12 @@ enums:
         title: USD
         description: United States dollar
         icon: '$'
+
       - name: eur
         title: EUR
         description: Euro
         icon: '€'
+
       - name: gbp
         title: GBP
         description: Pound sterling
@@ -48,10 +51,12 @@ models:
             id: 1
             title: Administrator
             icon: 🤠
+
           - name: user
             id: 2
             title: User
             icon: 👤
+
           - name: guest
             id: 3
             title: Guest
@@ -118,8 +123,10 @@ models:
         items:
           - name: manage_users
             title: Manage users
+
           - name: manage_orders
             title: Manage orders
+
           - name: impersonate_users
             title: Impersonate users
 
@@ -176,12 +183,15 @@ models:
           - name: draft
             title: Draft
             icon: 📝
+
           - name: placed
             title: Placed
             icon: ✅
+
           - name: cancelled
             title: Cancelled
             icon: ❌
+
       - name: currency
         type: currency
         default_value: usd
