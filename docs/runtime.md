@@ -7,7 +7,7 @@ connection scheme; the memory driver is registered by default.
 
 Applications that use SQLite can import `github.com/metadata-driven/mdd/driver/sqlite`
 for its registration side effect. The SQLite module requires Go 1.26.0. The
-root module requires Go 1.24.0.
+root module requires Go 1.25.0.
 
 From the repository root, run the root and SQLite tests separately.
 
@@ -56,7 +56,8 @@ promote an overflowing integer sum to `REAL`.
 ## PostgreSQL
 
 Import `github.com/metadata-driven/mdd/driver/postgres` for its registration
-side effect. The driver is part of the root module and uses `github.com/lib/pq`.
+side effect. The driver is part of the root module and uses
+`github.com/jackc/pgx/v5/stdlib` through `database/sql`.
 
 ```yaml
 sources:
@@ -64,8 +65,12 @@ sources:
     conn: 'postgres://shop@localhost:5432/shop?create'
 ```
 
-Both `postgres://` and `postgresql://` accept PostgreSQL connection options
-such as `sslmode` and `search_path`. By default the database must already exist.
+Both `postgres://` and `postgresql://` accept pgx connection options
+such as `sslmode` and `search_path`. For TCP connections, MDD defaults to
+`sslmode=require` unless you configure a mode or a PostgreSQL service.
+Use `%20` for spaces in connection parameters. A literal `+` stays a plus sign.
+
+By default the database must already exist.
 With `?create` or `?create=true`, the driver connects to the maintenance database
 `postgres` and creates the requested database if missing. The role needs
 permission to connect to `postgres` and the `CREATEDB` privilege to create a database.

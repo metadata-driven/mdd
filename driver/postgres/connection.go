@@ -8,10 +8,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"strconv"
+	"strings"
 
-	"github.com/lib/pq"
-	"github.com/lib/pq/pqerror"
+	"github.com/jackc/pgerrcode"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/metadata-driven/mdd/driver"
 )
 
@@ -47,31 +51,16 @@ func open(schema *driver.Database) (driver.Connection, error) {
 	if u == nil || u.Opaque != "" {
 		return nil, errors.New("postgres: expected a PostgreSQL connection URL")
 	}
-	options, err := url.ParseQuery(u.RawQuery)
-	if err != nil {
-		return nil, fmt.Errorf("postgres: connection options: %w", err)
-	}
-	if options.Has("create") {
-		create := true
-		if value := options.Get("create"); value != "" {
-			create, err = strconv.ParseBool(value)
-			if err != nil {
-				return nil, fmt.Errorf("postgres: invalid create option: %w", err)
-			}
-		}
-		options.Del("create")
-		u.RawQuery = options.Encode()
-		if create {
-			if err := createDatabase(u); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	db, err := sql.Open("postgres", u.String())
+	cfg, create, err := connectionConfig(u)
 	if err != nil {
 		return nil, err
 	}
+	if create {
+		if err := createDatabase(*cfg); err != nil {
+			return nil, err
+		}
+	}
+	db := stdlib.OpenDB(*cfg)
 	c := &Connection{scheme: schema, db: db}
 	if err := c.Rebase(); err != nil {
 		db.Close()
@@ -80,31 +69,47 @@ func open(schema *driver.Database) (driver.Connection, error) {
 	return c, nil
 }
 
-// CREATE DATABASE must run outside a transaction in a different database.
-func createDatabase(u *url.URL) error {
-	cfg, err := pq.NewConfig(u.String())
+func connectionConfig(u *url.URL) (*pgx.ConnConfig, bool, error) {
+	// PostgreSQL URLs use %20 for spaces and treat '+' literally.
+	options, err := url.ParseQuery(strings.ReplaceAll(u.RawQuery, "+", "%2B"))
 	if err != nil {
-		return err
+		return nil, false, fmt.Errorf("postgres: connection options: %w", err)
 	}
+	create := options.Has("create")
+	if value := options.Get("create"); value != "" {
+		create, err = strconv.ParseBool(value)
+		if err != nil {
+			return nil, false, fmt.Errorf("postgres: invalid create option: %w", err)
+		}
+	}
+	options.Del("create")
+
+	// Keep TLS required for TCP unless the caller supplies a mode or service.
+	if !options.Has("sslmode") && !options.Has("service") && os.Getenv("PGSSLMODE") == "" && os.Getenv("PGSERVICE") == "" {
+		options.Set("sslmode", "require")
+	}
+	u.RawQuery = strings.ReplaceAll(options.Encode(), "+", "%20")
+	cfg, err := pgx.ParseConfig(u.String())
+	return cfg, create, err
+}
+
+// CREATE DATABASE must run outside a transaction in a different database.
+func createDatabase(cfg pgx.ConnConfig) error {
 	name := cfg.Database
 	if !validName(name) {
 		return errors.New("postgres: create requires a valid database name")
 	}
 	cfg.Database = "postgres"
-	connector, err := pq.NewConnectorConfig(cfg)
-	if err != nil {
-		return err
-	}
-	admin := sql.OpenDB(connector)
+	admin := stdlib.OpenDB(cfg)
 	defer admin.Close()
 	var exists bool
 	const lookup = "SELECT EXISTS (SELECT FROM pg_database WHERE datname=$1)"
 	if err := admin.QueryRow(lookup, name).Scan(&exists); err != nil || exists {
 		return err
 	}
-	_, err = admin.Exec("CREATE DATABASE " + quote(name))
-	var e *pq.Error
-	if errors.As(err, &e) && (e.Code == pqerror.DuplicateDatabase || e.Code == pqerror.UniqueViolation) {
+	_, err := admin.Exec("CREATE DATABASE " + quote(name))
+	var e *pgconn.PgError
+	if errors.As(err, &e) && (e.Code == pgerrcode.DuplicateDatabase || e.Code == pgerrcode.UniqueViolation) {
 		// Concurrent CREATE DATABASE can race on pg_database_datname_index.
 		if admin.QueryRow(lookup, name).Scan(&exists) == nil && exists {
 			return nil
@@ -114,12 +119,12 @@ func createDatabase(u *url.URL) error {
 }
 
 func dbError(err error) error {
-	var e *pq.Error
+	var e *pgconn.PgError
 	if errors.As(err, &e) {
 		switch e.Code {
-		case pqerror.UniqueViolation:
+		case pgerrcode.UniqueViolation:
 			return fmt.Errorf("%w: %w", driver.ErrUniqueConflict, err)
-		case pqerror.LockNotAvailable, pqerror.TRDeadlockDetected, pqerror.TRSerializationFailure:
+		case pgerrcode.LockNotAvailable, pgerrcode.DeadlockDetected, pgerrcode.SerializationFailure:
 			return fmt.Errorf("%w: %w", driver.ErrLock, err)
 		}
 	}
@@ -133,4 +138,4 @@ func traceSQL(statement string) string {
 	return statement
 }
 
-func quote(name string) string { return pq.QuoteIdentifier(name) }
+func quote(name string) string { return pgx.Identifier{name}.Sanitize() }

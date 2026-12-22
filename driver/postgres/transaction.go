@@ -163,10 +163,6 @@ func (t *transaction) readColumn(table string, col *driver.Column, value any) (a
 		return driver.NewFile(func() (io.ReadCloser, error) {
 			return t.readFile(table, col.Name, id)
 		}), nil
-	case driver.TypeDecimal:
-		var decimal sql.NullString
-		err := decimal.Scan(value)
-		return decimal.String, err
 	case driver.TypeDatetime:
 		var date sql.NullTime
 		err := date.Scan(value)

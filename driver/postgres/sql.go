@@ -99,7 +99,7 @@ func returningID(statement string) (string, error) {
 }
 
 func readSQLValue(col *sql.ColumnType, value any) (any, error) {
-	// lib/pq returns NUMERIC and other unrecognized text types as bytes.
+	// pgx returns JSON, JSONB and XML as bytes. Only BYTEA is binary in the MDD SQL API.
 	if data, ok := value.([]byte); ok && col.DatabaseTypeName() != "BYTEA" {
 		return string(data), nil
 	}

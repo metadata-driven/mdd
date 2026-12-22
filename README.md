@@ -27,7 +27,7 @@ The Go framework lets developers express business logic in terms of models and s
 
 ## Get started
 
-The main module requires Go 1.24 or newer. Create a module for the example:
+The main module requires Go 1.25 or newer. Create a module for the example:
 
 ```sh
 mkdir shop && cd shop
