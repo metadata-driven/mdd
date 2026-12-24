@@ -86,7 +86,6 @@ func TestSetQueryErrors(t *testing.T) {
 		{"other source", "from(users)", "does not match"},
 		{"unknown source", "from(missing)", "unknown query source"},
 		{"unknown field", "where(missing=1)", "unknown query field"},
-		{"select", "select(id)", "select is not supported"},
 		{"invalid syntax", "where(", "xquery:"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

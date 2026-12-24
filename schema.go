@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/metadata-driven/mdd/driver"
@@ -97,10 +98,10 @@ func (s *schema) convertQuery(q *xquery.Query) *driver.Query {
 	if tab == nil || tab.Table == nil {
 		panic(fmt.Errorf("mdd: unknown query source %q", q.From))
 	}
-	if len(q.Select) != 0 {
-		panic("mdd: select is not supported in set queries")
-	}
 	result := &driver.Query{Table: tab.Table.Name, Limit: q.Limit, Cursor: q.Cursor}
+	for _, field := range q.Select {
+		s.selectField(tab, result, field.String())
+	}
 	for _, condition := range q.Where {
 		name := condition.Field.String()
 		result.Filters = append(result.Filters, s.queryFilter(tab, result, name, condition.Op, condition.Values))
@@ -164,6 +165,28 @@ func (s *schema) resolveQueryField(root *metaTable, query *driver.Query, name st
 		end++
 	}
 	panic(fmt.Errorf("mdd: invalid query field %s.%s", root.Name, name))
+}
+
+func (s *schema) selectField(root *metaTable, query *driver.Query, name string) {
+	field, _ := s.resolveQueryField(root, query, name)
+	// Keep the stored reference even when the left join finds no target.
+	// The joined ID tells us which object can receive the selected values.
+	for _, join := range query.Joins {
+		if field.Source == join.Alias || strings.HasPrefix(field.Source, join.Alias+".") {
+			addQueryFields(query, join.QueryField, driver.QueryField{Source: join.Alias, Column: "id"})
+		}
+	}
+	if field.Column != "id" {
+		addQueryFields(query, field)
+	}
+}
+
+func addQueryFields(query *driver.Query, fields ...driver.QueryField) {
+	for _, field := range fields {
+		if !slices.Contains(query.Fields, field) {
+			query.Fields = append(query.Fields, field)
+		}
+	}
 }
 
 func (s *schema) queryFilter(root *metaTable, query *driver.Query, name, op string, values []any) driver.QueryFilter {
@@ -230,6 +253,7 @@ func (s *schema) parseQuery(queryExpr string, defaultFrom string, obj any) *driv
 	if cached.query != nil {
 		// Cached elements are read-only. Appending must allocate separate storage.
 		result.Joins = slices.Clip(result.Joins)
+		result.Fields = slices.Clip(result.Fields)
 		result.Order = slices.Clip(result.Order)
 		result.Filters = slices.Clip(result.Filters)
 		result.SQLFilters = slices.Clip(result.SQLFilters)

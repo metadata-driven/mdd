@@ -185,7 +185,7 @@ An application owns its connections. Use `app.Execute` to run work in a typed
 context. The application manages the context and its
 [transactions](#transactions). Objects and sets are bound to that context and
 must not be used after it closes. A context and its objects are not intended
-for concurrent use. Sets are mutable. `Where`, `Filter`, `SetOrder`, `SetLimit`,
+for concurrent use. Sets are mutable. `Select`, `Where`, `Filter`, `SetOrder`, `SetLimit`,
 and `SetCursor` update the receiver and return it for chaining. `Limit()` returns
 the configured limit. Zero means unlimited.
 `Where(name, op, values...)` adds a
@@ -202,6 +202,25 @@ the query in the same way and calls `match` on each result during iteration.
 The query's order, limit, and cursor apply before this check. Consume the
 iterator before closing the context. Use `slices.Collect(set.All())` when a
 slice is needed.
+
+Use `Select` on a typed or dynamic set to load specific attributes with the IDs.
+
+```go
+for user := range ctx.Users().Select("login", "name").SetOrder("login").All() {
+    fmt.Println(user.Login(), user.Name())
+}
+```
+
+`Select("login", "name")` and `Query("select(login, name)")` have the same effect.
+Repeated selections add distinct fields. The ID is always included.
+Selecting a reference loads its ID. Selecting a path such as `user.manager.name`
+also loads the intervening references and caches the name on the manager.
+Each field must belong to its model's primary table in the same database. Queries that
+return objects fill missing entries in the context's cache, including nil
+values. Reading those fields through getters or `Object.Get` requires no
+additional row reads. Other fields still load on demand. `Get(id)` creates a
+lazy reference, and `IDs`, `Count` and `Exists` skip prefetching.
+
 Drivers use `driver.Query` independently of the [`xquery`](../xquery) package. `Table` identifies
 the table and `Index` optionally selects one of its indexes. `Filters` and
 `Order` specify conditions and per-field ordering; `Limit` and `Cursor`
@@ -264,7 +283,7 @@ fields first, and descending order places them last. Pagination and callbacks
 use the main record's ID. Joins are supported by mem, JSON, YAML, file, MySQL,
 PostgreSQL and SQLite drivers, with each driver's existing restrictions on filtering and ordering.
 
-`Set.Query` adds conditions and ordering from an xquery expression. The set's
+`Set.Query` adds selected fields, conditions and ordering from an xquery expression. The set's
 model is the default `from`, and `{{...}}` expressions are evaluated against the
 application context. Existing conditions and ordering remain first; specified
 nonzero limits and cursors replace the previous values. Use `SetLimit(0)` or
@@ -272,14 +291,16 @@ nonzero limits and cursors replace the previous values. Use `SetLimit(0)` or
 per application schema and source. Sets share cached query elements and keep
 their own query state when adding conditions or changing ordering.
 
-Reference fields such as `user.manager.name` in `Set.Query`, `Filter`, `Where`,
+Reference fields such as `user.manager.name` in `Set.Query`, `Select`, `Filter`, `Where`,
 `SetOrder`, `FindBy`, and `FindOrAddBy` are resolved through model metadata. A dot
 always separates path components. The schema adds the
 required joins with aliases `user` and `user.manager`, and uses
 `Source: "user.manager", Column: "name"` for the field. Repeated paths share one
 join. Every reference must be a single model reference stored in the model's primary table, and every
-joined table must belong to the same database. `FindOrAdd` and `FindOrAddBy`
-initialize the new object from equality filters on the main table.
+joined table must belong to the same database. `Add`, `FindOrAdd` and `FindOrAddBy`
+initialize new objects from main-table `=` filters with exactly one value.
+For example, `user.Orders().Add()` sets the order's user when the set query
+contains `where(user={{id}})`. Filters on IDs or joined fields are skipped.
 
 ```go
 orders := ctx.Orders().Query("where(status=placed) order(ts desc)")
@@ -340,13 +361,13 @@ metadata query in the object's transaction context. `mdd.AttrSet[T](object, name
 builds a typed set in the same context.
 It evaluates `{{...}}` expressions against the object using its Go methods and
 stored attributes, parses the result with `xquery`, and translates its
-filters, ordering, limit and cursor into a driver query. Each call creates an
+selected fields, filters, ordering, limit and cursor into a driver query. Each call creates an
 independent set. Query fields may follow single model references, for example
 `where(user.type=admin) order(user.manager.name)`. MDD resolves their paths from
 the metadata and adds the required left joins. `Where`, `Filter`, `FindBy` and
 `SetOrder` also accept these paths. Joins must stay within one database, and each
-referenced field must be stored in its model's primary table. Collections,
-computed query fields and `select` are not supported and cause a panic. The
+referenced field must be stored in its model's primary table. A selection can
+include a stored collection. Paths cannot traverse collections or computed sets. The
 chosen driver can impose additional query restrictions.
 
 `object.MDDContext()` returns the object's base `*mdd.Context`. Use
@@ -785,7 +806,7 @@ order := ctx.Orders().Add()
 order.SetCurrency(Enums.Currency.EUR)
 ```
 
-`FindOrAdd` and `FindOrAddBy` apply equality filters after these defaults
+`Add`, `FindOrAdd` and `FindOrAddBy` apply single-value equality filters after these defaults
 only when creating a record. Subsequent setters take precedence. The first
 write includes the resulting values and runs `OnNew` after assigning the ID.
 
@@ -918,9 +939,8 @@ execution context owns its model objects and transactions.
 
 `Set.FindBy` returns nil when no record matches. `First` and `Last` use the
 query's ordering, limit and cursor. `FindOrAdd` returns the first match or
-creates a record and initializes it from equality filters, using the first value
-for each filter. Other operators do not assign values, and IDs are assigned by
-the driver. `FindOrAddBy(name, val)` runs `FindOrAdd` with an additional equality
+calls `Add`. Filters with zero or multiple values leave the attribute unchanged.
+The driver assigns IDs. `FindOrAddBy(name, val)` runs `FindOrAdd` with an additional equality
 filter on the named field. Both methods perform a lookup followed by an insert
 when no record matches. Concurrent transactions can both miss the lookup.
 
@@ -1120,7 +1140,8 @@ clauses directly.
 
 ```go
 orders := mdd.NewSQLQuery[Order](ctx,
-    "SELECT id, amount FROM orders WHERE amount >= ? ORDER BY ts DESC, id DESC", minimum)
+    "SELECT id, amount FROM orders WHERE amount >= ? ORDER BY ts DESC, id DESC", minimum).
+    Select("amount")
 
 // Select the model by name at runtime.
 dynamic := ctx.NewSQLQuery("orders",
@@ -1130,7 +1151,10 @@ dynamic := ctx.NewSQLQuery("orders",
 The set's model supplies the primary table and storage source. The first SQL
 column contains IDs from that table, with zero representing an absent object.
 `IDs()` includes zero values, and model iteration yields `nil` for those rows.
-Sets use only the first SQL column to build objects, in SQL result order.
+By default, sets use only the first SQL column to build objects in result order.
+To cache additional columns from the primary table, list their attribute names in `Select` in the
+same order as the columns after the ID. Supply one column per name. MDD
+matches them by position, so use the stored values of those attributes.
 For a raw SQL set, express filters, ordering, limits, and cursor predicates in the SQL
 statement. Use `LIMIT 1` to cap the SQL result when calling `First()` or
 `Exists()`. Use `DISTINCT` on IDs when joins can return the same object more

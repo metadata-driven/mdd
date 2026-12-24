@@ -43,6 +43,7 @@ func (s *Set[T]) GetObject(id int64) any {
 	return obj
 }
 
+// Add creates an object with defaults overridden by single-value equality filters.
 func (s *Set[T]) Add() *T {
 	return typedObject[T](s.objectSet().add())
 }
@@ -74,7 +75,14 @@ func (s *Set[T]) Fetch(fn func(*T)) *Set[T] {
 	return s
 }
 
-// Query adds conditions and ordering from an xquery expression.
+// Select prefetches attributes, including paths through single model references.
+// For native SQL, list the columns following the ID in result order.
+func (s *Set[T]) Select(names ...string) *Set[T] {
+	s.objectSet().Select(names...)
+	return s
+}
+
+// Query adds selected fields, conditions and ordering from an xquery expression.
 // Nonzero limits and cursors replace the current values.
 func (s *Set[T]) Query(expr string) *Set[T] {
 	s.objectSet().Query(expr)

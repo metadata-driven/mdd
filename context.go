@@ -57,6 +57,12 @@ type webContext interface {
 	HandleHTTP()
 }
 
+type selectedSource struct {
+	tab     *metaTable
+	idIndex int
+	columns []int
+}
+
 // MDDApp returns the application that owns the context.
 func (ctx *Context) MDDApp() any {
 	if ctx == nil || ctx.app == nil {
@@ -208,12 +214,7 @@ func (ctx *Context) readRow(tab *metaTable, id int64) driver.DataObject {
 		return nil
 	}
 	check(err)
-	// Drivers store collections as JSON and do not know their element types.
-	for _, name := range tab.idCollections {
-		if values := row[name]; values != nil {
-			row[name] = driver.Cast(values, driver.TypeID, true)
-		}
-	}
+	tab.normalizeIDCollections(row)
 	return row
 }
 
@@ -240,7 +241,7 @@ func (ctx *Context) txFetch(
 	tab *metaTable,
 	query *driver.Query,
 	rawSQL *driver.SQLExpression,
-	fetcher func(int64, []any) error,
+	fetcher func(row rowData) error,
 ) {
 	check(ctx.Err())
 	if rawSQL != nil || len(query.SQLFilters) != 0 {
@@ -248,6 +249,41 @@ func (ctx *Context) txFetch(
 	}
 	ctx.flush()
 	tx := ctx.transaction(tab.Database)
+	fields := query.Fields
+	sources := ctx.selectedSources(tab, query)
+	deliver := func(id int64, values []any) error {
+		if len(fields) == 0 || id == 0 {
+			return fetcher(rowData{id: id})
+		}
+		if len(values) != len(fields) {
+			return fmt.Errorf("mdd: %s query returned %d values for %d prefetched fields", tab.Name, len(values), len(fields))
+		}
+		row := rowData{id: id}
+		for _, source := range sources {
+			targetID := id
+			if source.idIndex >= 0 {
+				if values[source.idIndex] == nil {
+					continue
+				}
+				targetID = values[source.idIndex].(int64)
+			}
+			data := make(driver.DataObject, len(source.columns))
+			for _, i := range source.columns {
+				name, value := fields[i].Column, values[i]
+				if rawSQL != nil && value != nil {
+					value = sqlFieldValue(tab.Table.ColumnByName(name), value)
+				}
+				data[name] = value
+			}
+			source.tab.normalizeIDCollections(data)
+			if source.idIndex < 0 {
+				row.data = data
+			} else {
+				ctx.newObject(source.tab, targetID, data)
+			}
+		}
+		return fetcher(row)
+	}
 	if rawSQL != nil {
 		sqlTx, ok := tx.(driver.SQLTransaction)
 		if !ok {
@@ -261,11 +297,11 @@ func (ctx *Context) txFetch(
 			if err != nil {
 				return err
 			}
-			return fetcher(id, row[1:])
+			return deliver(id, row[1:])
 		}))
 		return
 	}
-	check(tx.Fetch(query, fetcher))
+	check(tx.Fetch(query, deliver))
 }
 
 func parseSQLID(value any) (int64, error) {
@@ -430,16 +466,20 @@ func (ctx *Context) rollback() {
 	}
 }
 
-func (ctx *Context) newObject(tab *metaTable, id int64) *object {
-	if id == 0 {
+func (ctx *Context) newObject(tab *metaTable, id int64, data driver.DataObject) *object {
+	switch {
+	case id < 0:
+		panic(driver.ErrInvalidID)
+	case id == 0:
 		ctx.checkWritable()
-	} else {
+	default:
 		if obj := ctx.objects[objectKey{tab, id}]; obj != nil {
+			obj.prefetch(data)
 			return obj
 		}
 	}
 	obj := tab.factory.newObject()
-	obj.initObject(ctx, tab, id)
+	obj.initObject(ctx, tab, id, data)
 	if id == 0 {
 		if ctx.readOnly {
 			ctx.transientObjects = append(ctx.transientObjects, obj)
@@ -559,4 +599,73 @@ func (ctx *Context) WriteJSON(value any) error {
 	ctx.Header().Set("Content-Type", "application/json")
 	_, err = ctx.Write(data)
 	return err
+}
+
+// Group column positions once per query. The driver supplies the primary ID
+// separately, while each selected join has its own ID column.
+func (ctx *Context) selectedSources(tab *metaTable, query *driver.Query) []selectedSource {
+	if len(query.Fields) == 0 {
+		return nil
+	}
+	sources := []selectedSource{{tab: tab, idIndex: -1}}
+	for i, field := range query.Fields {
+		if field.Source == "" {
+			sources[0].columns = append(sources[0].columns, i)
+		}
+	}
+	for _, join := range query.Joins {
+		source := selectedSource{idIndex: -1}
+		for i, field := range query.Fields {
+			if field.Source != join.Alias {
+				continue
+			}
+			if field.Column == "id" {
+				source.idIndex = i
+			} else {
+				source.columns = append(source.columns, i)
+			}
+		}
+		if source.idIndex >= 0 {
+			source.tab = ctx.schema.tables[join.Table]
+			sources = append(sources, source)
+		}
+	}
+	return sources
+}
+
+func (tab *metaTable) normalizeIDCollections(row driver.DataObject) {
+	// Drivers store collections as JSON and do not know their element types.
+	for _, name := range tab.idCollections {
+		if values := row[name]; values != nil {
+			row[name] = driver.Cast(values, driver.TypeID, true)
+		}
+	}
+}
+
+// FetchSQL returns physical SQL values. Structured Fetch already performs
+// these conversions in the driver.
+func sqlFieldValue(col *driver.Column, value any) any {
+	switch col.Type {
+	case driver.TypeBoolean:
+		if n, ok := value.(int64); ok {
+			return n != 0
+		}
+	case driver.TypeDecimal:
+		if n, ok := value.(float64); ok {
+			return strconv.FormatFloat(n, 'f', col.Scale, 64)
+		}
+	case driver.TypeJSON:
+		text := driver.Cast(value, driver.TypeString, false).(string)
+		if text == "" {
+			return nil
+		}
+		decoder := json.NewDecoder(strings.NewReader(text))
+		decoder.UseNumber()
+		var decoded any
+		check(decoder.Decode(&decoded))
+		return decoded
+	case driver.TypeFile:
+		value = driver.Cast(value, driver.TypeBinary, false)
+	}
+	return driver.Cast(value, col.Type, false)
 }

@@ -69,7 +69,7 @@ type object struct {
 	changes  driver.DataObject
 	original driver.DataObject
 	isNew    bool
-	loaded   bool
+	loaded   bool // The primary record exists. Individual fields may still be missing.
 	deleted  bool
 	deleting bool
 }
@@ -312,15 +312,35 @@ func (o *object) Delete() {
 	}
 }
 
-func (o *object) initObject(ctx *Context, tab *metaTable, id int64) {
+func (o *object) initObject(ctx *Context, tab *metaTable, id int64, data driver.DataObject) {
 	o.ctx = ctx
 	o.id = id
+	o.data = data
 	o.tab = tab
 	o.isNew = id == 0
+	o.loaded = data != nil
 	if o.isNew && len(tab.defaults) != 0 {
 		o.changes = make(driver.DataObject, len(tab.defaults))
 		for name, value := range tab.defaults {
 			o.changes[name] = cloneDataValue(value)
+		}
+	}
+}
+
+// A query can fill gaps in a cached object, but its rows may have been
+// buffered before another callback changed the object.
+func (o *object) prefetch(data driver.DataObject) {
+	if data == nil || o.deleted {
+		return
+	}
+	o.loaded = true
+	if o.data == nil {
+		o.data = data
+		return
+	}
+	for name, value := range data {
+		if _, cached := o.data[name]; !cached {
+			o.data[name] = value
 		}
 	}
 }

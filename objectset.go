@@ -18,6 +18,11 @@ type ObjectSet struct {
 	rawSQL *driver.SQLExpression
 }
 
+type rowData struct {
+	id   int64
+	data driver.DataObject
+}
+
 // NewSet returns a set by model name or set name.
 func (ctx *Context) NewSet(name string) *ObjectSet {
 	if ctx == nil {
@@ -110,13 +115,14 @@ func (s *ObjectSet) get(id int64) *object {
 	if id <= 0 {
 		panic(driver.ErrInvalidID)
 	}
-	return s.ctx.newObject(s.tab, id)
+	return s.ctx.newObject(s.tab, id, nil)
 }
 
 func (s *ObjectSet) GetObject(id int64) any {
 	return s.Get(id)
 }
 
+// Add creates an object with defaults overridden by single-value equality filters.
 func (s *ObjectSet) Add() Object {
 	return s.add().modelObject()
 }
@@ -125,14 +131,30 @@ func (s *ObjectSet) add() *object {
 	if s == nil {
 		return nil
 	}
-	return s.ctx.newObject(s.tab, 0)
+	obj := s.ctx.newObject(s.tab, 0, nil)
+	if s.rawSQL != nil {
+		return obj
+	}
+	for _, filter := range s.query.Filters {
+		if filter.Source != "" || filter.Column == "id" || filter.Op != driver.OpEqual || len(filter.Values) != 1 {
+			continue
+		}
+		value := cloneDataValue(filter.Values[0])
+		field := s.tab.Attrs[filter.Column]
+		if field.Type().IsEnum() {
+			// Filters store IDs, but enum setters require the corresponding items.
+			value = resolveAttributeValue(value, field, s.ctx)
+		}
+		obj.modelObject().Set(filter.Column, value)
+	}
+	return obj
 }
 
-func (s *ObjectSet) objectByID(id int64) *object {
-	if id == 0 {
+func (s *ObjectSet) newObject(row rowData) *object {
+	if s == nil || row.id == 0 {
 		return nil
 	}
-	return s.get(id)
+	return s.ctx.newObject(s.tab, row.id, row.data)
 }
 
 // Delete removes the objects selected by the current query.
@@ -142,24 +164,16 @@ func (s *ObjectSet) Delete() {
 	}
 	s.ctx.requirePersistent("delete")
 	s.ctx.checkWritable()
-	ids := s.IDs()
-	for _, id := range ids {
-		s.objectByID(id).Delete()
+	for obj := range s.all() {
+		obj.Delete()
 	}
 }
 
-func (s *ObjectSet) copyQuery() *driver.Query {
-	q := *s.query
-	q.Joins = slices.Clone(s.query.Joins)
-	q.Fields = slices.Clone(s.query.Fields)
-	q.Filters = slices.Clone(s.query.Filters)
-	q.Order = slices.Clone(s.query.Order)
-	q.SQLFilters = slices.Clone(s.query.SQLFilters)
-	return &q
-}
-
-func (s *ObjectSet) IDs() []int64 {
-	return slices.Collect(s.seqIDs())
+func (s *ObjectSet) IDs() (ids []int64) {
+	for r := range s.rows(true, false) {
+		ids = append(ids, r.id)
+	}
+	return
 }
 
 // All executes the query when iteration begins.
@@ -172,29 +186,6 @@ func (s *ObjectSet) AllFiltered(match func(Object) bool) iter.Seq[Object] {
 	return filterSeq(s.All(), match)
 }
 
-func (s *ObjectSet) seqIDs() iter.Seq[int64] {
-	if s == nil {
-		return func(func(int64) bool) {}
-	}
-	rawSQL := s.rawSQL
-	var query *driver.Query
-	if rawSQL == nil {
-		query = s.copyQuery()
-	}
-	return func(yield func(int64) bool) {
-		s.ctx.txFetch(s.tab, query, rawSQL, func(id int64, _ []any) error {
-			if !yield(id) {
-				return driver.ErrBreak
-			}
-			return nil
-		})
-	}
-}
-
-func (s *ObjectSet) all() iter.Seq[*object] {
-	return mapSeq(s.seqIDs(), s.objectByID)
-}
-
 // Fetch calls fn for each object in the query and returns the set.
 func (s *ObjectSet) Fetch(fn func(Object)) *ObjectSet {
 	for obj := range s.All() {
@@ -203,14 +194,37 @@ func (s *ObjectSet) Fetch(fn func(Object)) *ObjectSet {
 	return s
 }
 
-// Query adds conditions and ordering from an xquery expression.
+// Select prefetches attributes, including paths through single model references.
+// For native SQL, list the columns following the ID in result order.
+func (s *ObjectSet) Select(names ...string) *ObjectSet {
+	if s == nil {
+		return nil
+	}
+	for _, name := range names {
+		if s.rawSQL != nil && strings.Contains(name, ".") {
+			panic("mdd: native SQL selection requires primary table attributes")
+		}
+		s.ctx.schema.selectField(s.tab, s.query, name)
+	}
+	return s
+}
+
+// Query adds selected fields, conditions and ordering from an xquery expression.
 // Nonzero limits and cursors replace the current values.
 func (s *ObjectSet) Query(expr string) *ObjectSet {
 	if s == nil {
 		return nil
 	}
 	q := s.ctx.schema.parseQuery(expr, s.tab.Table.Name, s.ctx.self)
+	if s.rawSQL != nil {
+		for _, field := range q.Fields {
+			if field.Source != "" {
+				panic("mdd: native SQL selection requires primary table attributes")
+			}
+		}
+	}
 	addQueryJoins(s.query, q.Joins...)
+	addQueryFields(s.query, q.Fields...)
 	s.query.Filters = append(s.query.Filters, q.Filters...)
 	s.query.Order = append(s.query.Order, q.Order...)
 	if q.Limit != 0 {
@@ -335,7 +349,7 @@ func newSQLExpression(text string, args []any) driver.SQLExpression {
 
 // Count returns the number of objects in the current query.
 func (s *ObjectSet) Count() (count int64) {
-	for range s.seqIDs() {
+	for range s.rows(true, false) {
 		count++
 	}
 	return
@@ -343,10 +357,7 @@ func (s *ObjectSet) Count() (count int64) {
 
 // Exists reports whether the current query contains at least one object.
 func (s *ObjectSet) Exists() bool {
-	if s == nil {
-		return false
-	}
-	return s.firstID() != 0
+	return seqFirst(s.rows(true, true)).id != 0
 }
 
 func (s *ObjectSet) First() Object {
@@ -354,10 +365,7 @@ func (s *ObjectSet) First() Object {
 }
 
 func (s *ObjectSet) first() *object {
-	if s == nil {
-		return nil
-	}
-	return s.objectByID(s.firstID())
+	return s.newObject(seqFirst(s.rows(false, true)))
 }
 
 func (s *ObjectSet) Last() Object {
@@ -365,14 +373,7 @@ func (s *ObjectSet) Last() Object {
 }
 
 func (s *ObjectSet) last() *object {
-	if s == nil {
-		return nil
-	}
-	var lastID int64
-	for id := range s.seqIDs() {
-		lastID = id
-	}
-	return s.objectByID(lastID)
+	return s.newObject(seqLast(s.rows(false, false)))
 }
 
 func (s *ObjectSet) FindOrAdd() Object {
@@ -383,22 +384,7 @@ func (s *ObjectSet) findOrAdd() *object {
 	if result := s.first(); result != nil {
 		return result
 	}
-	result := s.add()
-	if result == nil || s.rawSQL != nil {
-		return result
-	}
-	for _, filter := range s.query.Filters {
-		if filter.Source == "" && filter.Column != "id" && (filter.Op == "" || filter.Op == driver.OpEqual) && len(filter.Values) > 0 {
-			value := cloneDataValue(filter.Values[0])
-			field := s.tab.Attrs[filter.Column]
-			if field.Type().IsEnum() {
-				// Filters store IDs, but enum setters require the corresponding items.
-				value = resolveAttributeValue(value, field, s.ctx)
-			}
-			result.modelObject().Set(filter.Column, value)
-		}
-	}
-	return result
+	return s.add()
 }
 
 // FindOrAddBy finds the first match or creates an object using an additional equality filter.
@@ -408,7 +394,7 @@ func (s *ObjectSet) FindOrAddBy(name string, val any) Object {
 }
 
 func (s *ObjectSet) findOrAddBy(name string, val any) *object {
-	return s.withFilter(name, val).findOrAdd()
+	return s.clone().Filter(name, val).findOrAdd()
 }
 
 func (s *ObjectSet) Find() Object {
@@ -431,24 +417,45 @@ func (s *ObjectSet) FindBy(name string, value any) Object {
 }
 
 func (s *ObjectSet) findBy(name string, value any) *object {
-	return s.withFilter(name, value).first()
+	return s.clone().Filter(name, value).first()
 }
 
-func (s *ObjectSet) withFilter(name string, value any) *ObjectSet {
+func (s *ObjectSet) all() iter.Seq[*object] {
+	return mapSeq(s.rows(false, false), s.newObject)
+}
+
+func (s *ObjectSet) rows(idsOnly, firstOnly bool) iter.Seq[rowData] {
+	if s == nil {
+		return func(func(rowData) bool) {}
+	}
+	c := s.clone()
+	if idsOnly {
+		c.query.Fields = nil
+	}
+	if firstOnly {
+		c.query.Limit = 1
+	}
+	return func(yield func(rowData) bool) {
+		c.ctx.txFetch(c.tab, c.query, c.rawSQL, func(row rowData) error {
+			if !yield(row) {
+				return driver.ErrBreak
+			}
+			return nil
+		})
+	}
+}
+
+func (s *ObjectSet) clone() *ObjectSet {
 	if s == nil {
 		return nil
 	}
+	q := *s.query
+	q.Joins = slices.Clone(q.Joins)
+	q.Fields = slices.Clone(q.Fields)
+	q.Filters = slices.Clone(q.Filters)
+	q.Order = slices.Clone(q.Order)
+	q.SQLFilters = slices.Clone(q.SQLFilters)
 	set := *s
-	set.query = s.copyQuery()
-	return set.Filter(name, value)
-}
-
-func (s *ObjectSet) firstID() (result int64) {
-	query := *s.query
-	query.Limit = 1
-	s.ctx.txFetch(s.tab, &query, s.rawSQL, func(id int64, _ []any) error {
-		result = id
-		return driver.ErrBreak
-	})
-	return
+	set.query = &q
+	return &set
 }

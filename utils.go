@@ -71,6 +71,19 @@ func filterSeq[T any](seq iter.Seq[T], match func(T) bool) iter.Seq[T] {
 	}
 }
 
+func seqFirst[T any](seq iter.Seq[T]) (v T) {
+	for v = range seq {
+		return
+	}
+	return
+}
+
+func seqLast[T any](seq iter.Seq[T]) (v T) {
+	for v = range seq {
+	}
+	return
+}
+
 func convertPrimitive[T any](value any, name string) (result T, ok bool) {
 	if result, ok = value.(T); ok {
 		return
@@ -294,7 +307,7 @@ func convertAttribute(value any, attr *metaAttribute, ctx *Context, target refle
 			if id == 0 {
 				return reflect.Zero(element)
 			}
-			return reflect.ValueOf(ctx.newObject(tab, id).self)
+			return reflect.ValueOf(ctx.newObject(tab, id, nil).self)
 		}
 	case info.IsEnum():
 		enum := info.Enum

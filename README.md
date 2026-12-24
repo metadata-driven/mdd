@@ -400,10 +400,12 @@ _ = count
 
 Use `Find()` as an alias for `First()`, or `MustFind()` to panic with `mdd.ErrNotFound` if no match exists. `Fetch`, `Exists` and `Delete` operate on sets as well. `SetOrder("amount-")` selects descending order. `SetOrder("amount+")` and `SetOrder("amount")` select ascending order. Use `SetLimit(n)` to set the result limit and `Limit()` to read it. Pass the last record's ID to `SetCursor(id)` to resume the same query.
 
-Use `Fetch` with an `mdd.Object` callback when the model is selected by name.
+Use `Select` to load the fields you plan to read in the same query as the
+IDs. It works on both typed sets and sets selected by name. Here the callback
+reads each login from the object's cache.
 
 ```go
-ctx.NewSet("users").SetOrder("login").Fetch(func(user mdd.Object) {
+ctx.NewSet("users").Select("login").SetOrder("login").Fetch(func(user mdd.Object) {
 	fmt.Println(user.UID(), user.Get("login"))
 })
 ```
@@ -411,7 +413,7 @@ ctx.NewSet("users").SetOrder("login").Fetch(func(user mdd.Object) {
 In the same **`main.go` callback**, xquery can also be applied to a set or used to create one:
 
 ```go
-orders := ctx.Orders().Query("where(amount > 10) order(amount desc) limit(5)")
+orders := ctx.Orders().Query("select(amount, user.login) where(amount > 10) order(amount desc) limit(5)")
 allOrders := mdd.NewQuery[models.Order](ctx, "from(orders) order(amount)")
 _ = orders
 _ = allOrders
