@@ -179,8 +179,16 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 		obj := f.localName(receiver)
 		return fmt.Sprintf("func (%s *%s) ID() int64 { return %s(%s) }", obj, name, call, obj)
 	}))
+	// Reserve setters first so a getter like SetName never depends on attribute order.
+	attrs := model.Attrs()
+	setterNames := make(map[string]bool, len(attrs))
+	for _, attr := range attrs {
+		if attr.Name() != "id" && !attr.Type().Set {
+			setterNames["Set"+binding.GoName(attr.Name())] = true
+		}
+	}
 	var setters []member
-	for _, attr := range model.Attrs() {
+	for _, attr := range attrs {
 		if attr.Name() == "id" {
 			continue
 		}
@@ -188,6 +196,10 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 		switch method {
 		case "Object", "MDDContext", "Attr", "Attrs", "NewAttrSet", "Set", "Changed", "IsPredefined":
 			return fmt.Errorf("%s: accessor %s conflicts with the embedded mdd.Object API", attr.Path(), method)
+		}
+		setMethod := "Set" + method
+		if setterNames[method] {
+			method = "Get" + method
 		}
 		info := attr.Type()
 		switch {
@@ -211,7 +223,6 @@ func (g *generator) accessors(file *sourceFile, model meta.Model, name, receiver
 				obj := f.localName(receiver)
 				return fmt.Sprintf("func (%s *%s) %s() %s { return %s[%s](%s, %q) }", obj, name, method, typ, call, typ, obj, attr.Name())
 			}))
-			setMethod := "Set" + method
 			setters = append(setters, methodMember(name, setMethod, attr.Path(), func(f *sourceFile) string {
 				call := f.qualify(runtimeImport, "SetAttr")
 				typ := "any"

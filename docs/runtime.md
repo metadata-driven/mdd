@@ -159,6 +159,11 @@ The generator also creates missing `Context` and `App` declarations,
 `NewApp() (*App, error)` and `(*Context).App() *App`. `NewApp` opens the
 application using `Meta`.
 
+When a getter would have the same Go name as another attribute's setter,
+the generator prefixes the getter with `Get`. For example, a model with
+`name` and `set_name` uses `Name()` and `SetName(v)` for `name`, and
+`GetSetName()` and `SetSetName(v)` for `set_name`.
+
 The generator reads declarations across the package, so a method can live in
 a separate file from its model. New predefined model item methods extend the
 group that starts with the model's set accessor on `Context`. Existing
