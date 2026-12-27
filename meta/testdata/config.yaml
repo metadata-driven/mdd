@@ -56,8 +56,7 @@ models:
         type: bool
         default_value: true
 
-      - group: general
-        title: General
+      - group: General
         icon: 👤
         description: Basic user information
         options:
@@ -90,7 +89,8 @@ models:
             source: files
             domains: [game, shop]
 
-      - group: activity
+      - group: Session
+        name: activity
         title: Activity
         icon: 🟢
         description: Current status and location

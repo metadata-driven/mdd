@@ -3,6 +3,7 @@ package meta
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"unicode"
@@ -146,9 +147,6 @@ func (o *node) newChild(raw js.Object, section string) *node {
 
 func (o *node) initialize(inlineEnum bool) {
 	o.name = optionalString(o.raw, "name", o.section+".name")
-	if o.section == "groups" {
-		o.name = optionalString(o.raw, "group", o.section+".group")
-	}
 	if o.name == "" {
 		switch o.section {
 		case "root":
@@ -233,6 +231,12 @@ func (o *node) initialize(inlineEnum bool) {
 		o.title = o.text("title")
 		o.description = o.text("description")
 		o.icon = o.text("icon")
+	}
+	if o.section == "groups" {
+		label := o.text("group")
+		if o.title == "" {
+			o.title = label
+		}
 	}
 	o.title = titleOrName(o.title, o.name)
 
@@ -438,7 +442,8 @@ func (o *node) attributeLayout() attributeLayout {
 	return cached(o, cacheAttributeLayout, func() attributeLayout {
 		var result attributeLayout
 		attrs := make(map[string]bool)
-		groups := make(map[string]bool)
+		entries := objectList(o.raw, "attrs", o.Path()+".attrs")
+		assignGroupNames(entries, o.Path())
 		addAttr := func(raw js.Object, location string, group *node) Attribute {
 			attr := o.newChild(raw, "attrs")
 			attr.group = group
@@ -462,20 +467,18 @@ func (o *node) attributeLayout() attributeLayout {
 			}
 			return attr
 		}
-		for i, raw := range objectList(o.raw, "attrs", o.Path()+".attrs") {
+		for i, raw := range entries {
 			location := fmt.Sprintf("%s.attrs[%d]", o.Path(), i)
-			if !raw.Has("group") || raw.Has("name") {
+			if !raw.Has("group") {
 				addAttr(raw, location, nil)
 				continue
 			}
 			group := o.newChild(raw, "groups")
-			validateName(group.Name(), location+".group.name")
-			if groups[group.Name()] {
-				panic(fmt.Errorf("duplicate group name %q in %s", group.Name(), o.Path()))
-			}
-			groups[group.Name()] = true
 			for j, child := range objectList(raw, "attrs", location+".attrs") {
 				attrLocation := fmt.Sprintf("%s.attrs[%d]", location, j)
+				if child.Has("group") {
+					panic(fmt.Errorf("%s: nested attribute groups are unsupported", attrLocation))
+				}
 				group.groupAttrs = append(group.groupAttrs, addAttr(child, attrLocation, group))
 			}
 			result.groups = append(result.groups, group)
@@ -858,4 +861,39 @@ func cached[T any](o *node, key int, fn func() T) (zero T) {
 	}
 	o.cache[key] = result
 	return result
+}
+
+// Reserve explicit names first so a later declaration cannot collide with a generated name.
+func assignGroupNames(entries []js.Object, modelPath string) {
+	named := make(map[string]bool)
+	var unnamed []int
+	for i, raw := range entries {
+		if !raw.Has("group") {
+			continue
+		}
+		if !raw.Has("name") {
+			unnamed = append(unnamed, i)
+			continue
+		}
+		location := fmt.Sprintf("%s.attrs[%d].name", modelPath, i)
+		name := optionalString(raw, "name", location)
+		validateName(name, location)
+		if named[name] {
+			panic(fmt.Errorf("duplicate group name %q in %s", name, modelPath))
+		}
+		named[name] = true
+	}
+	next := 1
+	for _, i := range unnamed {
+		for {
+			name := fmt.Sprintf("group_%d", next)
+			next++
+			if named[name] {
+				continue
+			}
+			entries[i] = maps.Clone(entries[i])
+			entries[i]["name"] = name
+			break
+		}
+	}
 }

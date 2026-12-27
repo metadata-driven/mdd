@@ -151,13 +151,13 @@ func TestParseYAMLAttributeGroups(t *testing.T) {
 	cfg := parseConfig(t, string(testConfigData))
 	user := cfg.Lookup("user").(Model)
 	groups := user.Groups()
-	assertNames(t, groups, "general", "activity")
+	assertNames(t, groups, "group_1", "activity")
 
 	for i, tc := range []struct {
 		name, title, icon, description string
 		attrs                          []string
 	}{
-		{"general", "General", "👤", "Basic user information", []string{"login", "display_name", "birthday", "score", "avatar"}},
+		{"group_1", "General", "👤", "Basic user information", []string{"login", "display_name", "birthday", "score", "avatar"}},
 		{"activity", "Activity", "🟢", "Current status and location", []string{"online", "last_seen", "latitude", "longitude"}},
 	} {
 		group := groups[i]
@@ -179,7 +179,7 @@ func TestParseYAMLAttributeGroups(t *testing.T) {
 	}
 	assertEqual(t, groups[0].Options().GetStr("layout"), "compact")
 	assertSameSlice(t, groups, user.Groups())
-	require(t, cfg.Lookup("user.groups.general.login") == nil, "group must not change attribute paths")
+	require(t, cfg.Lookup("user.groups.group_1.login") == nil, "group must not change attribute paths")
 	assertSameNode(t, findByName(user.Attrs(), "id"), cfg.Lookup("user.id"))
 	assertEqual(t, len(cfg.Lookup("session").(Model).Groups()), 0)
 }
@@ -229,16 +229,16 @@ models:
     set: users
     attrs:
       - name: login
-      - group: general
+      - group: General
         attrs: [{name: display_name}]
   - name: session
     source: main
     set: sessions
     attrs:
       - name: token
-      - group: general
+      - group: General
         attrs: [{name: active, type: bool}]
-      - group: activity
+      - group: Activity
         source: events
         attrs:
           - name: last_seen
@@ -253,13 +253,13 @@ models:
 	}{
 		{"user", "primary"},
 		{"user.login", "primary"},
-		{"user.groups.general", "primary"},
+		{"user.groups.group_1", "primary"},
 		{"user.display_name", "primary"},
 		{"session", "main"},
 		{"session.token", "main"},
-		{"session.groups.general", "main"},
+		{"session.groups.group_1", "main"},
 		{"session.active", "main"},
-		{"session.groups.activity", "events"},
+		{"session.groups.group_2", "events"},
 		{"session.last_seen", "events"},
 		{"session.notes", "primary"},
 		{"session.indexes.last_seen", "events"},

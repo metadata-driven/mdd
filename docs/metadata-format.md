@@ -121,8 +121,8 @@ options:
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `name` | yes | Stable identifier inside the owning scope. |
-| `title` | no | Primary display value. When omitted or empty, defaults to `name` with its first letter capitalized. |
+| `name` | varies | Identifier inside the owning scope. Attribute groups can omit it. |
+| `title` | no | Primary display value. When omitted or empty, defaults to the group label for attribute groups or the capitalized name otherwise. |
 | `description` | no | Longer user-facing presentation. |
 | `icon` | no | Icon name, emoji, URI, or provider-specific icon value. |
 | `options` | no | Arbitrary JSON-compatible settings for schema builders and drivers. |
@@ -159,7 +159,7 @@ The object kind determines the evaluation context and how a renderer uses the
 result. Objects without an element context, such as projects and sources,
 normally use literal presentation values.
 
-`name` is never computed. When `title` is missing or requires a runtime context
+`name` is never a template expression. When `title` is missing or requires a runtime context
 that is unavailable, a renderer can humanize `name` to produce a label
 (`valid_for_user_type` becomes `Valid for user type`). Other missing common
 presentation fields are empty.
@@ -216,7 +216,7 @@ Canonical logical paths include:
 | Model                       | `user`                  |
 | Model set name (not a path) | `users`                 |
 | Attribute                   | `user.login`, `user.type` |
-| Attribute group             | `user.groups.general`   |
+| Attribute group             | `user.groups.group_1`   |
 | Root enum type              | `status`                |
 | Model-scoped enum type      | `user.type`             |
 | Enum item                   | `user.type.admin`       |
@@ -247,8 +247,7 @@ models:
       - name: created
         type: datetime
 
-      - group: general
-        title: General
+      - group: General
         icon: 👤
         description: Basic user information
         attrs:
@@ -260,7 +259,7 @@ models:
 ```
 
 Groups are metadata nodes with `KindGroup` and a path such as
-`user.groups.general`. Their attributes remain direct children of the model:
+`user.groups.group_1`. Their attributes remain direct children of the model:
 `user.login` has `user` as its parent, and is the same object in both
 `Model.Attrs()` and `Group.Attrs()`. Groups are included in `Model.Children()`;
 their `Children()` are empty because they do not own the attributes. Group and
@@ -268,11 +267,31 @@ attribute order follows the YAML declaration. Ungrouped attributes, including
 implicit identifiers, remain in `Model.Attrs()` and may be shown on a default
 tab by an editor.
 
-A group declaration has `group` instead of `name`; an attribute with a `name`
-may still use `group` as a custom property. Attribute names cannot contain dots
-and must be unique across the model, including all groups. Group names must be
-unique within the model. Groups support `title`, `icon`, `description`,
-`options`, and `source`.
+The presence of `group` in a model's `attrs` list declares a group, even
+when the entry also has a `name`. Its string value supplies the display
+title unless a nonempty `title` overrides it. If both are empty, the usual
+capitalized name fallback applies. Labels may repeat and may contain spaces.
+Groups also support `icon`, `description`, `options`, and `source`.
+
+An explicit `name` must be a unique local identifier among the model's
+groups. The parser reserves all explicit group names, then assigns unnamed
+groups `group_1`, `group_2`, and so on in declaration order, skipping reserved
+names. Use an explicit name for a stable path across reordering. For example,
+this group has path `user.groups.activity` in the `user` model and appears
+as “Current session”:
+
+```yaml
+- group: Activity
+  name: activity
+  title: Current session
+  icon: 🟢
+  attrs:
+    - name: online
+      type: bool
+```
+
+Groups cannot nest. Attribute names cannot contain dots and must be unique
+across the model, including all groups.
 
 ## Domains
 
