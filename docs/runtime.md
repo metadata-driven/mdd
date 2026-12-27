@@ -488,6 +488,23 @@ err := app.Execute(nil, func(ctx *Context) {
 An optional `context.Context` can be passed as the first argument to control
 cancellation. The context is committed on success and rolled back on panic.
 
+Use `ctx.SetValue(key, value)` to store a value for the current execution.
+`ctx.Value(key)` checks local values first, then the parent context. A missing
+key returns `nil`. Keys must be comparable. Setting a value to
+`nil` hides the parent value. The parent remains unchanged.
+
+```go
+ctx.SetValue("request.id", "abc")
+id, ok := ctx.Value("request.id").(string)
+```
+
+Each `Execute` or `ExecuteReadOnly` call has its own value store, including
+when the parent is `nil`. The first `SetValue` allocates the map. Do not call
+`SetValue` concurrently with another read or write. Local values survive
+calls to `SetTimeout`.
+Pass `ctx` to functions that need local values. Reading the embedded
+`context.Context` directly bypasses the local store.
+
 The application implements `http.Handler`. Its `ServeHTTP(w, r)` runs your
 context's `HandleHTTP()` method in a transaction. It sets `ctx.Request` to
 `r`, uses `w` for output, and uses `r.Context()` for cancellation. If the

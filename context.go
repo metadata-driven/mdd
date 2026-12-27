@@ -37,6 +37,7 @@ type Context struct {
 	inheritedLogger *slog.Logger
 	prefixedLogger  *slog.Logger
 	logPrefix       string
+	values          map[any]any
 	timeoutParent   context.Context
 	timeoutCancel   context.CancelFunc
 	txStarted       bool
@@ -73,6 +74,23 @@ func (ctx *Context) MDDApp() any {
 
 func (ctx *Context) Meta() meta.Config {
 	return ctx.schema.config
+}
+
+// Value looks up key in this execution, then in its parent context.
+func (ctx *Context) Value(key any) any {
+	if value, ok := ctx.values[key]; ok {
+		return value
+	}
+	return ctx.Context.Value(key)
+}
+
+// SetValue stores a value for this execution without changing the parent.
+// The key must be comparable. A nil value shadows the parent.
+func (ctx *Context) SetValue(key, value any) {
+	if ctx.values == nil {
+		ctx.values = make(map[any]any)
+	}
+	ctx.values[key] = value
 }
 
 // SetTimeout sets a timeout for this execution. It must be called before any
