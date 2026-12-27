@@ -5,7 +5,7 @@ go 1.26.0
 replace github.com/metadata-driven/mdd => ../..
 
 require (
-	github.com/metadata-driven/mdd v0.0.0-20261222001131-bc86ef23bb86
+	github.com/metadata-driven/mdd v0.0.0-20261227112324-826e130d2aad
 	modernc.org/sqlite v1.61.1
 )
 
