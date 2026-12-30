@@ -74,6 +74,7 @@ models:
             type: string(50)
 
           - name: birthday
+            btn: [clear, pick]
             title: Birthday
             type: datetime
             format: 'dd.MM.yyyy'
@@ -329,6 +330,7 @@ models:
         description: 'Order amount in {{currency.title}}'
         icon: '{{currency.icon}}'
         unit: '{{currency.title}}'
+        btn: [clear]
         type: number(12,2)
         format: '#,##0.00'
 

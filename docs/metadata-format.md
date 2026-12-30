@@ -541,6 +541,7 @@ attrs:
 | `default_value` | Optional literal assigned when a new element is created. |
 | `format` | Optional type-specific input and display pattern. |
 | `unit` | Optional trailing-unit presentation. |
+| `btn` | Optional ordered array of input action names. |
 | `multiline` | Optional boolean. Uses a multiline control such as a `textarea` for a text input. Defaults to `false`. |
 | `required` | Optional boolean. Requires a nonempty value when the input is submitted. Defaults to `true` for attributes in a unique index and to `false` otherwise. |
 | `source` | Authoritative source override. |
@@ -605,6 +606,14 @@ An attribute uses the same presentation fields directly. In a generated input,
 floating label. `description` is supporting or help text, `icon` is the leading
 adornment, and `unit` is the trailing adornment (the right side in a
 left-to-right interface).
+
+The optional `btn` array lists action names in display order. For example,
+`btn: [clear, pick]` requests controls to clear a value and open the picker
+for its type. A string attribute can use `btn: [pick-icon]` to request an
+icon picker regardless of the attribute name. The editor defines the actions,
+their appearance and their defaults for each type. An explicit list replaces
+those defaults. Use `btn: []` to omit extra buttons. A button does not change
+the attribute's type, validation rules or write permissions.
 
 `multiline: true` allows line breaks in text inputs for strings, JSON, and
 collections edited as JSON. Specialized controls such as reference and file
