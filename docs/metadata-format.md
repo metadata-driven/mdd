@@ -58,7 +58,7 @@ sources: []
 | `vars` | Optional mapping of application-defined variables. |
 | `domains` | Optional logical classifications referenced by models and attributes. |
 | `enums` | Ordered root enum declarations. |
-| `models` | Ordered model declarations; this section exists only at the document root. |
+| `models` | Ordered root model declarations. A model can also declare [submodels](#submodels). |
 | `sources` | Ordered declarations of storage, search, file, API, composite, or other data backends. |
 
 The order of top-level mapping keys has no meaning. The order of models,
@@ -231,7 +231,8 @@ type: user
 from(users)
 ```
 
-Neither source names nor set names become part of logical metadata paths.
+Model paths use singular model names at every level. A set alias can share
+its spelling with the path of a set attribute.
 `db1.users` is a physical provider concern, and `users` is only a query name.
 
 ## Attribute groups
@@ -376,7 +377,8 @@ reference other sources. Source composition is intentionally not specified yet.
 when the list is absent or empty. Memory sources generated for enums are outside
 the declared list.
 
-Models inherit the document's default source for their sets and attributes.
+Root models inherit the document's default source. Submodels inherit the
+enclosing model's source.
 `model.source` overrides it:
 
 ```yaml
@@ -398,7 +400,7 @@ attribute inherits the model's effective source. Either may declare its own
 The effective source is:
 
 ```text
-attribute.source ?? group.source ?? model.source ?? document default source
+attribute.source ?? group.source ?? model.source ?? enclosing model source ?? document default source
 ```
 
 This allows one logical `user` value and one logical `users` set to be assembled
@@ -429,6 +431,7 @@ models:
     set_icon: 👥
 
     attrs: []
+    models: []
     enums: []
     indexes: []
     items: []
@@ -445,12 +448,13 @@ models:
 | `to_icon` | Optional instance icon, as a literal or a template. |
 | `source` | Default authoritative source. |
 | `domains` | Domain name or ordered list of names. Provides the default for attributes. |
-| `set` | Canonical queryable set name. Defaults to `name` when omitted, empty, or `null`. |
+| `set` | Local set name. Defaults to `name` when omitted, empty, or `null`. |
 | `previous_set` | Optional former effective set name for a storage rename. |
-| `set_title` | Set title. When omitted or empty, defaults to the effective set name with its first letter capitalized. |
+| `set_title` | Set title. When omitted or empty, defaults to the local set name with its first letter capitalized. |
 | `set_description` | Set description. |
 | `set_icon` | Set icon. |
 | `attrs` | Ordered attribute declarations. |
+| `models` | Ordered [submodel declarations](#submodels). |
 | `enums` | Ordered enum declarations scoped to this model. |
 | `indexes` | Ordered compound or external index declarations. |
 | `items` | Ordered predefined records with fields fixed by metadata. |
@@ -458,6 +462,109 @@ models:
 `set`, `set_title`, `set_description`, and `set_icon` are ordinary model
 properties. They do not create a nested or synthetic metadata object. An editor
 may group them visually without changing the metadata graph.
+
+### Submodels
+
+An order can declare its lines inline on a set attribute. The outer
+`name` identifies the field and the local set. The inner `name` identifies
+the row model. The parser derives the attribute type `set<order.line>`.
+
+```yaml
+models:
+  - name: order
+    set: orders
+    attrs:
+      - name: lines
+        title: Order lines
+        model:
+          name: line
+          attrs:
+            - name: position
+              type: int
+
+            - name: quantity
+              type: int
+```
+
+The equivalent named form places the row model under `models`. Both forms
+produce ordinary models, references, indexes and queryable set attributes.
+
+```yaml
+models:
+  - name: order
+    set: orders
+    attrs:
+      - name: lines
+        title: Order lines
+        type: set<order.line>
+
+    models:
+      - name: line
+        set: lines
+        attrs:
+          - name: position
+            type: int
+
+          - name: quantity
+            type: int
+```
+
+In the named form, the entire `lines` field is optional. If absent, the
+parser appends it after the declared attributes using the model's set title,
+description and icon. An explicit field keeps its position, group and
+presentation and must have the matching set type. An inline declaration
+may specify `type` or `model.set` only if it agrees with the inferred value.
+Named and inline declarations share one model namespace.
+
+The parser prefixes each model and set with the enclosing model's full
+path. A named model's local set defaults to its local name. Submodels can
+nest recursively. For example, the owner of `order.line.adjustment` has
+type `order.line`. Each submodel inherits its enclosing model's source
+unless it declares a source of its own.
+
+| Name | Meaning |
+| --- | --- |
+| `order.line` | Model path and reference type for a line. |
+| `order.line.id` | Identifier unique across all lines of this model. |
+| `order.line.owner` | Generated, stored, writable reference of type `order`. |
+| `order.lines` | Set attribute on an order and set alias for the line model. |
+| `from(order.lines)` | Query root for lines across all orders. |
+
+The parser reserves the attribute name `owner` on submodels. It generates
+a regular index on `[owner]` unless a regular or unique index in the same
+source already starts with `owner`. Explicit column order and single-field
+index shorthand retain their usual meaning. For example, a unique index
+on `[owner, position]` permits position 1 in different orders. A unique
+index on `position` alone makes that position unique across all orders.
+
+Every set attribute whose element type is an immediate submodel of the
+declaring model implicitly filters on the current record's ID. No `query`
+is required. Additional conditions, ordering and limits apply to that
+record's rows. For example, a second field on `order` can select lines
+with multiple units.
+
+```yaml
+- name: bulk_lines
+  type: set<order.line>
+  query: 'where(quantity>1) order(position)'
+```
+
+For order 42 the effective query includes both `quantity>1` and `owner=42`.
+The standalone query root remains available for reports across orders.
+Applications decide how to validate owner references, handle reassignment
+and remove related rows when deleting a record.
+
+In Go, `Config.Models()` and `Config.Enums()` return only root declarations.
+`Model.Models()` and `Model.Enums()` return the model's direct declarations,
+named first and then inline in attribute order. `Config.AllModels()` visits
+the entire tree in depth-first order, parents before their children.
+`Config.AllEnums()` lists root enums first, then the enums of each model
+in `AllModels()` order.
+
+`Model("order.line")`,
+`Type("order.line")` and `Lookup("order.lines")` return the model.
+`Attr("order.lines")` returns the set attribute, including when the local
+model name and set name coincide.
 
 ### Element presentation
 
@@ -537,7 +644,8 @@ attrs:
 | --- | --- |
 | Common fields | Attribute identity and presentation. |
 | `previous_name` | Optional former name of the attribute within its owning model. |
-| `type` | Complete value type expression. Defaults to `string(255)` when omitted or `null`. Use `string` to leave the length unspecified. |
+| `type` | Complete value type expression. The parser infers the set type of an inline model. Otherwise the default is `string(255)` when omitted or `null`. Use `string` to leave the length unspecified. |
+| `model` | Inline [submodel](#submodels) declaration. |
 | `default_value` | Optional literal assigned when a new element is created. |
 | `format` | Optional type-specific input and display pattern. |
 | `unit` | Optional trailing-unit presentation. |
@@ -865,8 +973,9 @@ In the canonical configuration, `order` is an ordinary root model with the
 set over that population; it does not declare another storage object or imply
 ownership semantics.
 
-A set may also represent the complete population. When `query` is absent, its
-root is inferred from the target model:
+When `query` is absent, the root is inferred from the target model.
+A set selects the complete population unless it targets an immediate
+[submodel](#submodels) of the declaring model.
 
 ```yaml
 - name: all_orders
@@ -989,8 +1098,8 @@ namespace, so the named enum and the attribute `user.type` can coexist.
 In Go, `Type("user.type")` and `Enum("user.type")` return the enum definition.
 `Attr("user.type")` returns the field. The generic `Lookup("user.type")` resolves
 to the enum at this shared path. `Type` and `Enum` give exact paths precedence.
-A short name selects the first match in `Types()` or `Enums()` order, respectively.
-Root enums precede model-scoped enums, which follow model declaration order.
+A short name selects the first match in `Types()` or `AllEnums()` order, respectively.
+Root enums precede model-scoped enums, which follow `AllModels()` order.
 The YAML `type` field uses the full path of a model-scoped enum, such as
 `type: user.type`. Its values use local names, such as `default_value: admin`.
 
@@ -1133,8 +1242,9 @@ collection. Query execution remains subject to provider support.
   query: 'from(orders) where(user={{id}}) order(ts)'
 ```
 
-For a model, `from(...)` names its effective set. This is the model name when
-`set` is omitted, empty, or `null`. For an enum, use the enum type path. The query
+For a model, `from(...)` names its effective set. A submodel qualifies the
+local set name with the enclosing model path, as in `from(order.lines)`.
+For an enum, use the enum type path. The query
 parser treats the source name as a single token: ASCII letters, digits,
 underscores, hyphens, and dots are allowed; slashes are not. It does not split
 the name at dots. No set metadata node is created. A query template in an
@@ -1149,7 +1259,8 @@ When `set<T>` has one unambiguous canonical set, `from(...)` may be omitted:
   query: 'where(user={{id}}) order(ts)'
 ```
 
-The query is kept as written in metadata. When it is executed, `orders` from
+The declared query is preserved. For [submodel sets](#submodels), the
+effective query also includes the owner filter. In this example, `orders` from
 `order.set` is the default source. An explicit `from(...)` is required when
 the query name cannot be inferred.
 
@@ -1292,7 +1403,9 @@ every indexed column, except for the driver-managed `id`.
 A conforming parser or compiler should:
 
 1. Preserve the order of every declared sequence.
-2. Require unique names inside each scope.
+2. Require unique names inside each scope. Collect named and inline
+   [submodels](#submodels) before resolving types. Generate owner references
+   and missing set attributes before resolving indexes and queries.
 3. Reject declared attributes named `id` or typed `id` or `id[]`, including
    grouped attributes. Add the system attribute `id` of type `id` to every model.
 4. Derive a missing item ID from its one-based sequence position; validate the

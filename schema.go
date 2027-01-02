@@ -22,8 +22,8 @@ type schema struct {
 	databases      []*driver.Database
 	databaseByName map[string]*driver.Database
 	items          []schemaItem
-	tables         map[string]*metaTable
-	tablesBySet    map[[2]string]*metaTable // Keyed by set name and source name.
+	tables         map[string]*metaTable    // Keyed by model path and query root.
+	storageTables  map[[2]string]*metaTable // Keyed by physical table name and source name.
 	prepared       bool
 	factories      map[reflect.Type]objectFactory
 	queries        sync.Map
@@ -52,12 +52,12 @@ func (s *schema) prepare() error {
 	if err := s.convert(); err != nil {
 		return fmt.Errorf("convert metadata: %w", err)
 	}
-	for _, model := range s.config.Models() {
+	for _, model := range s.config.AllModels() {
 		factory, err := s.factoryFor(model.GoType())
 		if err != nil {
 			return fmt.Errorf("schema: model %s: %w", model.Path(), err)
 		}
-		s.tables[model.Name()].factory = factory
+		s.tables[model.Path()].factory = factory
 	}
 	if err := s.warmTemplates(); err != nil {
 		return err
@@ -369,7 +369,7 @@ func castCollectionQueryValues(attr *metaAttribute, values []any) []any {
 }
 
 // metaTable maps a model or one of its attributes to its storage table.
-// Name is the model name.
+// Name is the full model path.
 // Database and Table may be nil when the model has no corresponding storage.
 // Attrs maps attribute names to their metadata and primary source tables.
 type metaTable struct {
@@ -453,7 +453,7 @@ func (s *schema) convert() (err error) {
 	s.databaseByName = make(map[string]*driver.Database)
 	s.items = nil
 	s.tables = make(map[string]*metaTable)
-	s.tablesBySet = make(map[[2]string]*metaTable)
+	s.storageTables = make(map[[2]string]*metaTable)
 	for _, source := range cfg.Sources() {
 		if source == nil || source.Name() == "" {
 			return fmt.Errorf("schema: invalid source")
@@ -465,7 +465,7 @@ func (s *schema) convert() (err error) {
 		s.databases = append(s.databases, db)
 		s.databaseByName[db.Name] = db
 	}
-	for _, model := range cfg.Models() {
+	for _, model := range cfg.AllModels() {
 		if err := s.convertModel(model); err != nil {
 			return err
 		}
@@ -525,7 +525,7 @@ func column(attr meta.Attribute) (*driver.Column, error) {
 
 func (s *schema) convertModel(model meta.Model) error {
 	newTable := func(source meta.Source) *metaTable {
-		tab := &metaTable{Name: model.Name(), Model: model, Source: source}
+		tab := &metaTable{Name: model.Path(), Model: model, Source: source}
 		if source != nil {
 			tab.SourceName = source.Name()
 			tab.Database = s.databaseByName[tab.SourceName]
@@ -537,11 +537,12 @@ func (s *schema) convertModel(model meta.Model) error {
 	for _, attr := range model.Attrs() {
 		tab.Attrs[attr.Name()] = &metaAttribute{Attribute: attr}
 	}
-	s.tables[model.Name()] = tab
+	set := model.Set()
+	s.tables[model.Path()] = tab
+	s.tables[set.Path()] = tab
 
-	setName := model.SetName()
-	s.tables[setName] = tab
-
+	tableName := strings.ReplaceAll(set.Path(), ".", "_")
+	previousTable := strings.ReplaceAll(set.PreviousPath(), ".", "_")
 	owner := model.Path()
 	ensureTable := func(source meta.Source) (*metaTable, error) {
 		if source == nil {
@@ -552,10 +553,10 @@ func (s *schema) convertModel(model meta.Model) error {
 		if db == nil {
 			return nil, fmt.Errorf("schema: %s has unknown source %q", owner, name)
 		}
-		key := [2]string{setName, name}
-		if storage := s.tablesBySet[key]; storage != nil {
+		key := [2]string{tableName, name}
+		if storage := s.storageTables[key]; storage != nil {
 			if other := storage.Model.Path(); other != owner {
-				return nil, fmt.Errorf("schema: %s and %s use table %q in source %q", owner, other, setName, name)
+				return nil, fmt.Errorf("schema: %s and %s use table %q in source %q", owner, other, tableName, name)
 			}
 			return storage, nil
 		}
@@ -563,9 +564,9 @@ func (s *schema) convertModel(model meta.Model) error {
 		if name != tab.SourceName {
 			storage = newTable(source)
 		}
-		storage.Table = &driver.Table{Name: setName, PreviousName: model.PreviousSet()}
+		storage.Table = &driver.Table{Name: tableName, PreviousName: previousTable}
 		db.Tables = append(db.Tables, storage.Table)
-		s.tablesBySet[key] = storage
+		s.storageTables[key] = storage
 		return storage, nil
 	}
 
@@ -657,7 +658,7 @@ func (s *schema) convertModel(model meta.Model) error {
 		})
 	}
 	if source := id.Source(); source != nil {
-		if storage := s.tablesBySet[[2]string{setName, source.Name()}]; storage != nil && storage.Model.Path() == owner {
+		if storage := s.storageTables[[2]string{tableName, source.Name()}]; storage != nil && storage.Model.Path() == owner {
 			id.table = storage
 		}
 	}
@@ -684,7 +685,7 @@ func (s *schema) convertModel(model meta.Model) error {
 		tab.items[id] = fields
 		rows := map[string]driver.DataObject{}
 		for _, db := range s.databases {
-			storage := s.tablesBySet[[2]string{setName, db.Name}]
+			storage := s.storageTables[[2]string{tableName, db.Name}]
 			if storage != nil && storage.Model.Path() == owner {
 				rows[db.Name] = driver.DataObject{}
 			}
@@ -709,7 +710,7 @@ func (s *schema) convertModel(model meta.Model) error {
 		}
 		for _, db := range s.databases {
 			if values, ok := rows[db.Name]; ok {
-				table := s.tablesBySet[[2]string{setName, db.Name}].Table
+				table := s.storageTables[[2]string{tableName, db.Name}].Table
 				s.items = append(s.items, schemaItem{source: db.Name, table: table, id: id, values: values})
 			}
 		}

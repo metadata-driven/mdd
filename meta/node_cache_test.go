@@ -9,7 +9,7 @@ import (
 func TestParseYAMLWarmsCaches(t *testing.T) {
 	cfg := parseConfig(t, string(testConfigData))
 
-	assertCached(t, cfg, cacheChildren, cachePrimitiveTypes, cacheTypes, cacheEnums, cacheModels, cacheSources)
+	assertCached(t, cfg, cacheChildren, cachePrimitiveTypes, cacheTypes, cacheAllEnums, cacheAllModels, cacheSources)
 	assertCached(t, cfg.Lookup("user"), cacheDomains, cacheAttrs, cacheItems, cacheSource)
 	assertCached(t, cfg.Lookup("user.login"), cacheType, cacheDomains)
 	assertCached(t, cfg.Lookup("user.score"), cacheDomains)
@@ -28,11 +28,11 @@ func TestNodeCachesSlices(t *testing.T) {
 	assertSameSlice(t, cfg.Children(), cfg.Children())
 	assertSameSlice(t, cfg.PrimitiveTypes(), cfg.PrimitiveTypes())
 	assertSameSlice(t, cfg.Types(), cfg.Types())
-	assertSameSlice(t, cfg.Enums(), cfg.Enums())
+	assertSameSlice(t, cfg.AllEnums(), cfg.AllEnums())
 	assertSameSlice(t, cfg.Domains(), cfg.Domains())
-	assertSameSlice(t, cfg.Models(), cfg.Models())
+	assertSameSlice(t, cfg.AllModels(), cfg.AllModels())
 	assertSameSlice(t, cfg.Sources(), cfg.Sources())
-	for _, model := range cfg.Models() {
+	for _, model := range cfg.AllModels() {
 		assertSameSlice(t, model.Children(), model.Children())
 		assertSameSlice(t, model.Domains(), model.Domains())
 		assertSameSlice(t, model.Attrs(), model.Attrs())
@@ -46,7 +46,7 @@ func TestNodeCachesSlices(t *testing.T) {
 			assertSameSlice(t, attr.Domains(), attr.Domains())
 		}
 	}
-	for _, enum := range cfg.Enums() {
+	for _, enum := range cfg.AllEnums() {
 		assertSameSlice(t, enum.Items(), enum.Items())
 	}
 
@@ -61,7 +61,7 @@ func TestNodeConcurrentReads(t *testing.T) {
 	cfg := parseConfig(t, string(testConfigData))
 	nodes := metadataNodes(t, cfg)
 	user := cfg.Lookup("user")
-	models := cfg.Models()
+	models := cfg.AllModels()
 	var readers sync.WaitGroup
 	failures := make(chan string, 16)
 	for range 16 {
@@ -73,7 +73,7 @@ func TestNodeConcurrentReads(t *testing.T) {
 					failures <- "raw lookup returned a different value"
 					return
 				}
-				if cfg.Lookup("user") != user || &cfg.Models()[0] != &models[0] {
+				if cfg.Lookup("user") != user || &cfg.AllModels()[0] != &models[0] {
 					failures <- "lookup or slice identity changed"
 					return
 				}

@@ -79,9 +79,9 @@ func (a *Attribute) Lookup() *ObjectSet {
 		return nil
 	}
 	ctx := a.owner.ctx
-	set := ctx.NewSet(info.Model.SetName())
+	set := ctx.NewSet(info.Model.Set().Path())
 	if expression := a.meta.LookupQuery(); expression != "" {
-		set.query = ctx.schema.parseQuery(expression, set.tab.Table.Name, a.owner.self)
+		set.query = ctx.schema.parseQuery(expression, info.Model.Set().Path(), a.owner.self)
 	}
 	return set
 }

@@ -13,7 +13,7 @@ import (
 )
 
 func (g *generator) plan(cfg meta.Config) error {
-	models := cfg.Models()
+	models := cfg.AllModels()
 	for _, model := range models {
 		if err := g.bindModelName(model); err != nil {
 			return err
@@ -31,7 +31,7 @@ func (g *generator) plan(cfg meta.Config) error {
 }
 
 func (g *generator) bindModelName(model meta.Model) error {
-	name := binding.GoName(model.Name())
+	name := binding.GoName(model.Path())
 	for _, d := range g.pkg.calls[runtimeCall{name: "RegisterModel", path: model.Path()}] {
 		name = d.target
 	}
@@ -100,9 +100,10 @@ func modelItemMethods(name, setMethod string, items []meta.PredefinedItem) []mem
 
 func (g *generator) model(model meta.Model) error {
 	name := g.names[model.Path()]
-	filename := model.Name() + ".go"
+	base := strings.ReplaceAll(model.Path(), ".", "_")
+	filename := base + ".go"
 	if constrainedFilename(filename) || strings.HasSuffix(filename, "_test.go") {
-		filename = model.Name() + "_mdd.go"
+		filename = base + "_mdd.go"
 	}
 	file, err := g.pkg.file(filename)
 	if err != nil {
@@ -120,7 +121,7 @@ func (g *generator) model(model meta.Model) error {
 	if err := g.group(file, token.VAR, modelType, bindingMember("_", name, "RegisterModel", model.Path())); err != nil {
 		return err
 	}
-	set := model.SetName()
+	set := model.Set().Path()
 	method := binding.GoName(set)
 	if method == "Context" || method == "MDDApp" || method == "NewAttrSet" || method == "AttrByUID" {
 		return fmt.Errorf("%s: set %q conflicts with the embedded mdd.Context API", model.Path(), set)

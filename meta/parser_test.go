@@ -19,10 +19,10 @@ func TestParseYAMLCanonical(t *testing.T) {
 	assertSameNode(t, cfg.Root(), cfg)
 	assertNames(t, cfg.PrimitiveTypes(), "id", "bool", "int", "number", "datetime", "string", "binary", "json", "file")
 	assertNames(t, cfg.Domains(), "shop", "game")
-	assertNames(t, cfg.Models(), "user", "session", "order", "host")
+	assertNames(t, cfg.AllModels(), "user", "session", "order", "line", "adjustment", "host")
 	assertNames(t, cfg.Sources(), "db1", "db2", "realtime", "files", "search", "mem")
 	assertNames(t, cfg.Types(), "id", "bool", "int", "number", "datetime", "string", "binary", "json", "file",
-		"user", "session", "order", "host", "type", "permissions", "status", "currency")
+		"user", "session", "order", "line", "adjustment", "host", "type", "permissions", "status", "currency")
 	assertEqual(t, len(cfg.Children()), 21)
 	assertEqual(t, cfg.PrimitiveTypes()[0].Title(), "ID")
 
@@ -326,7 +326,7 @@ models:
 	assertSameNode(t, lookupNode(t, cfg, "person.last_note").Type().Model, note)
 	assertSameNode(t, lookupNode(t, cfg, "person.last_note").Type().Primitive, nil)
 	assertNames(t, lookupNode(t, cfg, "person").Attrs(), "last_note", "id")
-	assertEqual(t, cfg.Model("summary").SetName(), "summary")
+	assertEqual(t, cfg.Model("summary").Set().Name(), "summary")
 	assertEqual(t, lookupNode(t, cfg, "summary.id").Type().PrimitiveTypeName(), TypeID)
 	assertEqual(t, lookupNode(t, cfg, "summary.amount").Type().Precision, 0)
 	assertEqual(t, lookupNode(t, cfg, "summary.amount").Type().Scale, 0)
@@ -395,7 +395,7 @@ enums:
   - name: status
     items: [{name: created}, {name: done, id: 10}]
 `)
-	assertNames(t, cfg.Enums(), "status", "type", "permissions")
+	assertNames(t, cfg.AllEnums(), "status", "type", "permissions")
 	status := cfg.Enum("status")
 	assertNode(t, status, KindEnum, "status", "status")
 	assertSameNode(t, status.Parent(), cfg)

@@ -23,7 +23,7 @@ type rowData struct {
 	data driver.DataObject
 }
 
-// NewSet returns a set by model name or set name.
+// NewSet returns a set by model path or qualified set name.
 func (ctx *Context) NewSet(name string) *ObjectSet {
 	if ctx == nil {
 		return nil
@@ -83,7 +83,7 @@ func (s *ObjectSet) applyAttrQuery(attr *metaAttribute, owner any) {
 	if attr.Type().Node.Path() != s.tab.Model.Path() {
 		panic("mdd: set attribute " + attr.Path() + " does not match model " + s.tab.Model.Path())
 	}
-	s.query = s.ctx.schema.parseQuery(attr.Query(), s.tab.Table.Name, owner)
+	s.query = s.ctx.schema.parseQuery(attr.Query(), s.tab.Model.Set().Path(), owner)
 }
 
 // NewSQLQuery creates a model set selected by a driver-native SQL query.
@@ -215,7 +215,7 @@ func (s *ObjectSet) Query(expr string) *ObjectSet {
 	if s == nil {
 		return nil
 	}
-	q := s.ctx.schema.parseQuery(expr, s.tab.Table.Name, s.ctx.self)
+	q := s.ctx.schema.parseQuery(expr, s.tab.Model.Set().Path(), s.ctx.self)
 	if s.rawSQL != nil {
 		for _, field := range q.Fields {
 			if field.Source != "" {

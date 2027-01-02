@@ -2,7 +2,7 @@
 # Application models, data structures, storage and presentation.
 # https://github.com/metadata-driven/spec
 mdd: 1.0
-revision: 1.1.1
+revision: 1.2.0
 
 name: test-app
 title: My Test App
@@ -337,6 +337,35 @@ models:
       - name: paid
         title: Paid
         type: bool
+
+      - name: lines
+        title: Order lines
+        query: 'order(position)'
+        model:
+          name: line
+          title: Order line
+          attrs:
+            - name: position
+              type: int
+
+            - name: sku
+              type: string(32)
+              index: regular
+
+            - name: quantity
+              type: int
+              default_value: 1
+
+          indexes:
+            - type: unique
+              attrs: [owner, position]
+
+          models:
+            - name: adjustment
+              set: adjustments
+              attrs:
+                - name: amount
+                  type: number(12,2)
 
     indexes:
       - attrs: [user, ts]

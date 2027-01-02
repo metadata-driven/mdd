@@ -35,9 +35,7 @@ type node struct {
 	multiline     bool
 	required      bool
 	goType        reflect.Type
-	set           string
-	previousSet   string
-	setTitle      string
+	set           *modelSet
 	toTitle       string
 	toDescription string
 	toIcon        string
@@ -66,9 +64,10 @@ const (
 	cachePrimitiveTypes
 	cacheTypes
 	cacheEnums
-	cacheLocalEnums
+	cacheAllEnums
 	cacheDomains
 	cacheModels
+	cacheAllModels
 	cacheDeclaredSources
 	cacheSources
 	cacheAttrs
@@ -85,6 +84,7 @@ type attributeLayout struct {
 	attrs  []Attribute
 	groups []Group
 	enums  []Enum
+	models []Model
 }
 
 func (o *node) Raw() js.Object      { return o.raw }
@@ -162,9 +162,7 @@ func (o *node) initialize(inlineEnum bool) {
 	switch o.section {
 	case "root":
 		o.path = "$"
-	case "models":
-		o.path = o.name
-	case "enums":
+	case "models", "enums":
 		o.path = o.name
 		if o.parent.kind == KindModel {
 			o.path = o.parent.path + "." + o.name
@@ -248,15 +246,7 @@ func (o *node) initialize(inlineEnum bool) {
 		o.toTitle = o.text("to_title")
 		o.toDescription = o.text("to_description")
 		o.toIcon = o.text("to_icon")
-		o.set = o.text("set")
-		if o.set == "" {
-			o.set = o.name
-		}
-		if o.set != "" && (!validTypePath(o.set) || strings.Contains(o.set, ".")) {
-			panic(fmt.Errorf("%s.set must be a local identifier", o.Path()))
-		}
-		o.previousSet = o.optionalName("previous_set")
-		o.setTitle = titleOrName(o.text("set_title"), o.set)
+		o.set = newModelSet(o)
 	case "attrs":
 		o.previousName = o.optionalName("previous_name")
 		o.lookupQuery = o.text("lookup")
@@ -333,7 +323,8 @@ func (o *node) Children() []Node {
 		switch o.section {
 		case "models":
 			result = appendNodes(result, o.Attrs())
-			result = appendNodes(result, o.localEnums())
+			result = appendNodes(result, o.Models())
+			result = appendNodes(result, o.Enums())
 			result = appendNodes(result, o.Groups())
 			result = appendNodes(result, o.Indexes())
 			result = appendNodes(result, o.Predefined())
@@ -345,8 +336,8 @@ func (o *node) Children() []Node {
 	})
 }
 
-func (o *node) localEnums() []Enum {
-	return cached(o, cacheLocalEnums, func() []Enum {
+func (o *node) Enums() []Enum {
+	return cached(o, cacheEnums, func() []Enum {
 		enums := declarations[Enum](o, "enums")
 		for _, enum := range enums {
 			name := enum.Name()
@@ -438,13 +429,29 @@ func (o *node) Groups() []Group {
 	return o.attributeLayout().groups
 }
 
+func (o *node) Models() []Model {
+	switch o.kind {
+	case KindConfig:
+		return cached(o, cacheModels, func() []Model {
+			return declarations[Model](o, "models")
+		})
+	case KindModel:
+		return o.attributeLayout().models
+	default:
+		return nil
+	}
+}
+
 func (o *node) attributeLayout() attributeLayout {
 	return cached(o, cacheAttributeLayout, func() attributeLayout {
-		var result attributeLayout
-		attrs := make(map[string]bool)
+		result := attributeLayout{models: declarations[Model](o, "models")}
+		attrs := make(map[string]*node)
 		entries := objectList(o.raw, "attrs", o.Path()+".attrs")
 		assignGroupNames(entries, o.Path())
 		addAttr := func(raw js.Object, location string, group *node) Attribute {
+			if raw.Has("model") {
+				raw = result.inlineModel(o, raw, location)
+			}
 			attr := o.newChild(raw, "attrs")
 			attr.group = group
 			name := attr.Name()
@@ -452,13 +459,16 @@ func (o *node) attributeLayout() attributeLayout {
 			if name == "id" {
 				panic(fmt.Errorf("%s.name: id is reserved for the generated model identifier", location))
 			}
+			if name == "owner" && o.parent.kind == KindModel {
+				panic(fmt.Errorf("%s.name: owner is reserved for the generated model reference", location))
+			}
 			if attr.parsedType.name == TypeID {
 				panic(fmt.Errorf("%s.type: %q is reserved for the generated model identifier", location, attr.parsedType.expression()))
 			}
-			if attrs[name] {
+			if attrs[name] != nil {
 				panic(fmt.Errorf("duplicate attrs name %q in %s", name, o.Path()))
 			}
-			attrs[name] = true
+			attrs[name] = attr
 			result.attrs = append(result.attrs, attr)
 			if attr.parsedType.isEnum {
 				enum := &node{raw: raw, section: "enums", parent: o, root: o.root}
@@ -483,9 +493,51 @@ func (o *node) attributeLayout() attributeLayout {
 			}
 			result.groups = append(result.groups, group)
 		}
+		for _, model := range result.models {
+			set := model.Set()
+			name := set.Name()
+			if attr := attrs[name]; attr != nil {
+				if !attr.parsedType.isSet || attr.parsedType.name != model.Path() {
+					panic(fmt.Errorf("%s must have type set<%s>", attr.Path(), model.Path()))
+				}
+				continue
+			}
+			addAttr(js.Object{
+				"name":        name,
+				"type":        "set<" + model.Path() + ">",
+				"title":       set.Title(),
+				"description": set.Description(),
+				"icon":        set.Icon(),
+			}, set.Path(), nil)
+		}
+		if o.parent.kind == KindModel {
+			owner := js.Object{"name": "owner", "type": o.parent.path, "index": string(IndexTypeRegular)}
+			result.attrs = append(result.attrs, o.newChild(owner, "attrs"))
+		}
 		result.attrs = append(result.attrs, o.newChild(js.Object{"name": "id", "type": TypeID, "title": "ID"}, "attrs"))
 		return result
 	})
+}
+
+func (layout *attributeLayout) inlineModel(parent *node, raw js.Object, location string) js.Object {
+	model := maps.Clone(stringMap(raw["model"], location+".model"))
+	name := optionalString(raw, "name", location+".name")
+	validateName(name, location+".name")
+	if set := optionalString(model, "set", location+".model.set"); set != "" && set != name {
+		panic(fmt.Errorf("%s.model.set must match attribute name %q", location, name))
+	}
+	model["set"] = name
+	child := parent.newChild(model, "models")
+	validateName(child.Name(), location+".model.name")
+	layout.models = append(layout.models, child)
+
+	typ := "set<" + child.Path() + ">"
+	if raw["type"] != nil && parseValueType(optionalString(raw, "type", location+".type")).expression() != typ {
+		panic(fmt.Errorf("%s.type must be %s", location, typ))
+	}
+	attr := maps.Clone(raw)
+	attr["type"] = typ
+	return attr
 }
 
 func (o *node) Predefined() []PredefinedItem {
@@ -558,13 +610,15 @@ func (o *node) Indexes() []Index {
 			if indexType == "" {
 				continue
 			}
+			// A leading owner column also supports the generated set query.
+			owner := attr.Name() == "owner" && o.parent.kind == KindModel
 			var exists bool
 			for _, index := range result {
-				if index.IndexType() != indexType {
+				if index.IndexType() != indexType && !(owner && index.IndexType() == IndexTypeUnique) {
 					continue
 				}
-				names := stringList(index.Raw()["attrs"], index.Path()+".attrs")
-				if len(names) == 1 && names[0] == attr.Name() && index.Source() == attr.Source() {
+				fields := index.Attrs()
+				if (len(fields) == 1 || owner) && fields[0] == attr && index.Source() == attr.Source() {
 					exists = true
 					break
 				}
@@ -611,6 +665,9 @@ func (o *node) Source() Source {
 			}
 			return o.parent.Source()
 		default:
+			if o.parent.kind == KindModel {
+				return o.parent.Source()
+			}
 			return o.root.DefaultSource()
 		}
 	})
@@ -659,9 +716,7 @@ func (o *node) Register(typ reflect.Type) struct{} {
 func (o *node) GoType() reflect.Type { return o.goType }
 
 func (o *node) PreviousName() string { return o.previousName }
-func (o *node) SetName() string      { return o.set }
-func (o *node) PreviousSet() string  { return o.previousSet }
-func (o *node) SetTitle() string     { return o.setTitle }
+func (o *node) Set() ModelSet        { return o.set }
 
 func (o *node) Type() TypeInfo {
 	return cached(o, cacheType, func() TypeInfo {
@@ -709,7 +764,11 @@ func (o *node) Query() string {
 		if o.Kind() != KindSet {
 			return ""
 		}
-		return o.text("query")
+		query := o.text("query")
+		if model := o.Type().Model; model != nil && model.Parent() == o.parent {
+			return strings.TrimSpace(query + " where(owner={{id}})")
+		}
+		return query
 	})
 }
 
@@ -730,18 +789,7 @@ func (o *node) warmCache() {
 		o.Query()
 	case KindEnum:
 		o.Source()
-	case KindIndex:
-		attrs := o.Attrs()
-		o.Source()
-		if o.IndexType() == IndexTypeUnique {
-			for _, attr := range attrs {
-				field := attr.(*node)
-				if !field.raw.Has("required") {
-					field.required = true
-				}
-			}
-		}
-	case KindGroup:
+	case KindIndex, KindGroup:
 		o.Attrs()
 		o.Source()
 	}
@@ -754,8 +802,8 @@ func (o *node) validateStructure() {
 	if o.raw.Has("kind") {
 		panic(fmt.Errorf("%s.kind is inferred and must not be declared", o.Path()))
 	}
-	if o.raw.Has("models") {
-		panic(fmt.Errorf("%s.models: models may only be declared at the document root", o.Path()))
+	if o.section != "models" && o.raw.Has("models") {
+		panic(fmt.Errorf("%s.models: models may only be declared at the document root or on a model", o.Path()))
 	}
 	if o.section != "models" && o.raw.Has("enums") {
 		panic(fmt.Errorf("%s.enums: enums may only be declared at the document root or on a model", o.Path()))
@@ -786,6 +834,15 @@ func (o *node) validate() {
 		o.validateItems()
 	case "attrs":
 		o.validateAttribute()
+	case "indexes":
+		if o.IndexType() == IndexTypeUnique {
+			for _, attr := range o.Attrs() {
+				field := attr.(*node)
+				if !field.raw.Has("required") {
+					field.required = true
+				}
+			}
+		}
 	}
 }
 

@@ -383,6 +383,10 @@ For tools that select a model at runtime, `ctx.NewSet("users")` returns an `*mdd
 
 See [`tests/meta.yaml`](tests/meta.yaml), [`tests/user.go`](tests/user.go), [`tests/order.go`](tests/order.go) and [`tests/meta.go`](tests/meta.go) for a larger application model, including collections, predefined objects and computed sets.
 
+[Submodels](docs/runtime.md#submodels) let you declare an order line inside
+an order. The generator maps `order.line` to `OrderLine`. Use `order.Lines()`
+for that order's lines and `ctx.OrderLines()` for all lines.
+
 ## Queries and relationships
 
 Inside the `app.Execute` callback in **`main.go`**, sets provide creation, filtering, ordering and iteration:

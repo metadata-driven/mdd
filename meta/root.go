@@ -48,7 +48,7 @@ func (o *nodeRoot) Children() []Node {
 		result = appendNodes(result, o.PrimitiveTypes())
 		result = appendNodes(result, o.Domains())
 		result = appendNodes(result, o.Models())
-		result = appendNodes(result, o.localEnums())
+		result = appendNodes(result, o.Enums())
 		return appendNodes(result, o.Sources())
 	})
 }
@@ -71,10 +71,10 @@ func (o *nodeRoot) PrimitiveTypes() []Primitive {
 
 func (o *nodeRoot) Types() []Node {
 	return cached(&o.node, cacheTypes, func() []Node {
-		result := make([]Node, 0, len(o.PrimitiveTypes())+len(o.Models()))
+		result := make([]Node, 0, len(o.PrimitiveTypes())+len(o.AllModels()))
 		result = appendNodes(result, o.PrimitiveTypes())
-		result = appendNodes(result, o.Models())
-		return appendNodes(result, o.Enums())
+		result = appendNodes(result, o.AllModels())
+		return appendNodes(result, o.AllEnums())
 	})
 }
 
@@ -97,11 +97,11 @@ func (o *nodeRoot) typeByReference(name string) Node {
 	return nil
 }
 
-func (o *nodeRoot) Enums() []Enum {
-	return cached(&o.node, cacheEnums, func() []Enum {
-		result := o.localEnums()
-		for _, model := range o.Models() {
-			result = append(result, model.(*node).localEnums()...)
+func (o *nodeRoot) AllEnums() []Enum {
+	return cached(&o.node, cacheAllEnums, func() []Enum {
+		result := o.Enums()
+		for _, model := range o.AllModels() {
+			result = append(result, model.Enums()...)
 		}
 		return result
 	})
@@ -128,9 +128,18 @@ func (o *nodeRoot) EnumItem(name string) EnumItem {
 	return enum.Item(name[separator+1:])
 }
 
-func (o *nodeRoot) Models() []Model {
-	return cached(&o.node, cacheModels, func() []Model {
-		return declarations[Model](&o.node, "models")
+func (o *nodeRoot) AllModels() []Model {
+	return cached(&o.node, cacheAllModels, func() []Model {
+		var result []Model
+		var visit func([]Model)
+		visit = func(models []Model) {
+			for _, model := range models {
+				result = append(result, model)
+				visit(model.Models())
+			}
+		}
+		visit(o.Models())
+		return result
 	})
 }
 
@@ -151,7 +160,7 @@ func (o *nodeRoot) Model(name string) Model {
 func (o *nodeRoot) Sources() []Source {
 	return cached(&o.node, cacheSources, func() []Source {
 		result := o.declaredSources()
-		if len(o.Enums()) == 0 {
+		if len(o.AllEnums()) == 0 {
 			return result
 		}
 		for _, source := range result {
@@ -208,7 +217,12 @@ func (o *nodeRoot) Attr(name string) Attribute {
 		if !more {
 			return nil
 		}
-		target := o.referencePaths[owner+"."+field]
+		path := owner + "." + field
+		target := o.referencePaths[path]
+		if model := o.nodesByPath[path]; model != nil && model.Kind() == KindModel {
+			// Start a reference chain at any qualified model path or set alias.
+			target = model.Path()
+		}
 		if target == "" {
 			return nil
 		}
@@ -223,10 +237,10 @@ func (o *nodeRoot) buildLookup() {
 	o.nodesByPath = make(map[string]Node)
 	o.attrsByPath = make(map[string]Attribute)
 	o.typesByName = indexTypesByName(o.Types())
-	o.enumsByName = indexTypesByName(o.Enums())
+	o.enumsByName = indexTypesByName(o.AllEnums())
 
 	// Building model children can resolve index attributes and their types.
-	for _, model := range o.Models() {
+	for _, model := range o.AllModels() {
 		for _, attr := range model.Attrs() {
 			o.attrsByPath[attr.Path()] = attr
 		}
@@ -240,9 +254,9 @@ func (o *nodeRoot) buildLookup() {
 			o.attrsByPath[path] = current.(Attribute)
 			return
 		}
-		// The model's enum definitions follow its attributes in the walk.
-		if previous := o.nodesByPath[path]; previous != nil &&
-			(current.Kind() != KindEnum || o.attrsByPath[path] != previous) {
+		// A type can share a path with an attribute. Typed lookups distinguish them.
+		isType := current.Kind() == KindEnum || current.Kind() == KindModel
+		if previous := o.nodesByPath[path]; previous != nil && !(isType && o.attrsByPath[path] == previous) {
 			panic(fmt.Errorf("duplicate metadata path %q", path))
 		}
 		o.nodesByPath[path] = current
@@ -251,13 +265,16 @@ func (o *nodeRoot) buildLookup() {
 		}
 	}
 	visit(o)
-	for _, model := range o.Models() {
-		name := model.SetName()
+	for _, model := range o.AllModels() {
+		name := model.Set().Path()
 		if previous := o.nodesByPath[name]; previous != nil && previous != model {
-			if previous.Kind() == KindModel && previous.(Model).SetName() == name {
+			if previous.Kind() == KindModel && previous.(Model).Set().Path() == name {
 				panic(fmt.Errorf("duplicate set name %q", name))
 			}
-			panic(fmt.Errorf("set name %q conflicts with metadata path %q", name, previous.Path()))
+			// A submodel's set alias also names the enclosing model's set attribute.
+			if previous.Kind() != KindSet || previous.Parent() != model.Parent() || previous.(Attribute).Type().Model != model {
+				panic(fmt.Errorf("set name %q conflicts with metadata path %q", name, previous.Path()))
+			}
 		}
 		o.nodesByPath[name] = model
 	}
@@ -332,21 +349,21 @@ func (o *nodeRoot) validateStructure() {
 	}
 	validateBindingNames(o.Domains(), "")
 	validateBindingNames(o.Sources(), "")
-	validateBindingNames(o.Models(), "")
+	validateBindingNames(o.AllModels(), "")
 
 	// Root enums and models with local enums share the top level of Enums.
-	enumFields := appendNodes(nil, o.localEnums())
-	for _, model := range o.Models() {
+	enumFields := appendNodes(nil, o.Enums())
+	for _, model := range o.AllModels() {
 		validateBindingNames(model.Attrs(), "Model")
 		validateBindingNames(model.Predefined(), "Model")
-		local := model.(*node).localEnums()
+		local := model.Enums()
 		if len(local) > 0 {
 			enumFields = append(enumFields, model)
 			validateBindingNames(local, "")
 		}
 	}
 	validateBindingNames(enumFields, "")
-	for _, enum := range o.Enums() {
+	for _, enum := range o.AllEnums() {
 		validateBindingNames(enum.Items(), "Enum")
 	}
 }
@@ -357,7 +374,11 @@ func validateBindingNames[T Node](nodes []T, embedded string) {
 	}
 	seen := make(map[string]string, len(nodes))
 	for _, node := range nodes {
-		field := binding.FieldName(node.Name(), embedded)
+		name := node.Name()
+		if node.Kind() == KindModel {
+			name = node.Path()
+		}
+		field := binding.FieldName(name, embedded)
 		if previous, ok := seen[field]; ok {
 			panic(fmt.Errorf("%q and %q both map to Go field %q", previous, node.Path(), field))
 		}

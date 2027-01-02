@@ -105,8 +105,11 @@ type metadataField struct {
 }
 
 func (f *metadataField) add(node meta.Node, kind string) *metadataField {
-	name := binding.FieldName(node.Name(), f.kind)
-	field := &metadataField{name: name, kind: kind}
+	name := node.Name()
+	if node.Kind() == meta.KindModel {
+		name = node.Path()
+	}
+	field := &metadataField{name: binding.FieldName(name, f.kind), kind: kind}
 	f.fields = append(f.fields, field)
 	return field
 }
@@ -116,20 +119,20 @@ func metadataGroups(cfg meta.Config) []*metadataField {
 	enums := &metadataField{name: "Enums"}
 	domains := &metadataField{name: "Domains"}
 	sources := &metadataField{name: "Sources"}
-	for _, model := range cfg.Models() {
+	for _, model := range cfg.AllModels() {
 		field := models.add(model, "Model")
 		for _, attr := range model.Attrs() {
 			field.add(attr, "Attribute")
 		}
 	}
 	owners := make(map[string]*metadataField)
-	for _, enum := range cfg.Enums() {
+	for _, enum := range cfg.AllEnums() {
 		parent := enums
 		if owner := enum.Parent(); owner.Kind() == meta.KindModel {
-			if owners[owner.Name()] == nil {
-				owners[owner.Name()] = enums.add(owner, "")
+			if owners[owner.Path()] == nil {
+				owners[owner.Path()] = enums.add(owner, "")
 			}
-			parent = owners[owner.Name()]
+			parent = owners[owner.Path()]
 		}
 		field := parent.add(enum, "Enum")
 		for _, item := range enum.Items() {

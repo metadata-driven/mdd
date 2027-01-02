@@ -8,8 +8,9 @@ import (
 	"unicode/utf8"
 )
 
-// GoName converts a metadata identifier to a Go identifier.
+// GoName converts a metadata identifier or qualified path to a Go identifier.
 func GoName(name string) string {
+	name = strings.ReplaceAll(name, ".", "_")
 	var result strings.Builder
 	for part := range strings.SplitSeq(name, "_") {
 		if part == "" {

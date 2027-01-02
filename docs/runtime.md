@@ -184,6 +184,41 @@ The generator formats files it edits.
 The generated API uses the `id` supplied automatically for every model.
 A queryable attribute targets a model's canonical set.
 
+## Submodels
+
+In the [order example](metadata-format.md#submodels), the generator uses
+the full path `order.line` for
+the Go type `OrderLine`, the file `order_line.go` and the metadata binding
+`Models.OrderLine`. A nested enum such as `order.line.status` is available
+as `Enums.OrderLine.Status`. The set `order.lines` gives the context its
+`OrderLines()` method. The storage schema maps dots in qualified set names
+to underscores, so drivers see the table `order_lines`.
+
+`model.Set()` exposes the model's set properties through `meta.ModelSet`.
+For `order.line`, `set.Name()` returns `lines` and `set.Path()` returns
+`order.lines`, the query root. `set.Model()` returns the `order.line` model.
+`PreviousName()` and `PreviousPath()` both return an empty string when
+`previous_set` is absent. The set has no separate node in the metadata tree.
+
+```go
+order := ctx.Orders().Add()
+line := order.Lines().Add().SetPosition(1).SetQuantity(3)
+fmt.Println(line.Owner().ID(), order.Lines().Count())
+fmt.Println(ctx.OrderLines().Filter("quantity", 3).Count())
+```
+
+The parser appends `where(owner={{id}})` to the effective `Attribute.Query()`
+on sets targeting a direct submodel. The ordinary equality filter initializes
+`owner` on `Add`, `FindOrAdd` and `FindOrAddBy`. The dynamic API has the
+same behavior through `order.NewAttrSet("lines")`. Use `ctx.NewSet("order.lines")`
+or `ctx.OrderLines()` to work with the entire model.
+
+The owner is an ordinary reference. Applications can assign it explicitly
+using `SetOwner` and are responsible for checking that it exists, preventing
+unwanted changes and deleting related rows. As with any set, `Get(id)` opens
+a record directly by ID. Use `order.Lines().Filter("id", id).First()` when
+the line must belong to a particular order.
+
 ## Application and context
 
 An application owns its connections. Use `app.Execute` to run work in a typed

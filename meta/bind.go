@@ -28,7 +28,8 @@ var (
 // cannot be bound.
 //
 // Bind matches fields using the same Go names as modelgen. For example,
-// LastSeen matches last_seen and CapUSD matches capUSD. An mdd struct tag
+// LastSeen matches last_seen, CapUSD matches capUSD, and a top-level
+// OrderLine field of type Model binds to order.line. An mdd struct tag
 // selects a local name or a dotted path from the root.
 // A top-level Main field of type Domain binds to domains.main, while a Main
 // field of type Source binds to sources.main.
@@ -120,12 +121,16 @@ type bindingKey struct {
 func bindingNames(cfg Config, path, embedded string, attribute Attribute) map[bindingKey]string {
 	names := make(map[bindingKey]string)
 	add := func(node Node, typ reflect.Type) {
-		key := bindingKey{binding.FieldName(node.Name(), embedded), typ}
-		if prev, ok := names[key]; ok && prev != node.Name() {
+		name := node.Name()
+		if path == "" && node.Kind() == KindModel {
+			name = node.Path()
+		}
+		key := bindingKey{binding.FieldName(name, embedded), typ}
+		if prev, ok := names[key]; ok && prev != name {
 			names[key] = ""
 			return
 		}
-		names[key] = node.Name()
+		names[key] = name
 	}
 	var parent Node = cfg
 	if path != "" {
@@ -135,6 +140,14 @@ func bindingNames(cfg Config, path, embedded string, attribute Attribute) map[bi
 		parent = attribute.Type().Enum
 	}
 	switch path {
+	case "":
+		// Generated model and enum groups use the full model path at the root.
+		for _, model := range cfg.AllModels() {
+			if model.Parent() != cfg {
+				add(model, bindModelType)
+				add(model, nil)
+			}
+		}
 	case "sources":
 		for _, source := range cfg.Sources() {
 			add(source, bindSourceType)

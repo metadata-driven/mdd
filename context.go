@@ -528,7 +528,7 @@ func (ctx *Context) AttrByUID(uid string) *Attribute {
 	if model == nil || model.Path() != modelPath {
 		return nil
 	}
-	obj := ctx.NewSet(model.SetName()).Get(id)
+	obj := ctx.NewSet(model.Set().Path()).Get(id)
 	if attr := obj.Attr(name); attr != nil && !obj.Deleted() {
 		return attr
 	}
@@ -644,7 +644,7 @@ func (ctx *Context) selectedSources(tab *metaTable, query *driver.Query) []selec
 			}
 		}
 		if source.idIndex >= 0 {
-			source.tab = ctx.schema.tables[join.Table]
+			source.tab = ctx.schema.storageTables[[2]string{join.Table, tab.SourceName}]
 			sources = append(sources, source)
 		}
 	}

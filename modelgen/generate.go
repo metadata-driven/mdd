@@ -115,7 +115,8 @@ func (d *declaration) obsolete(cfg meta.Config) bool {
 		case "EnumItem":
 			return true
 		case "RegisterModel":
-			return cfg.Model(d.call.path) == nil
+			model := cfg.Model(d.call.path)
+			return model == nil || model.Path() != d.call.path
 		}
 	}
 	return false

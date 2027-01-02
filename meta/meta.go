@@ -32,8 +32,10 @@ type Config interface {
 	// in Types order. It returns nil if there is no match.
 	Type(name string) Node
 
-	// Models returns the models in declaration order.
+	// Models returns the root models in declaration order.
 	Models() []Model
+	// AllModels visits every model in depth-first order, parent before children.
+	AllModels() []Model
 	// Model returns the model with the given metadata name or path,
 	// or nil if it is absent.
 	Model(name string) Model
@@ -41,10 +43,12 @@ type Config interface {
 	// or nil if there is no unique match.
 	ModelByType(typ reflect.Type) Model
 
-	// Enums returns root enums followed by model-scoped enums in model declaration order.
+	// Enums returns the root enums in declaration order.
 	Enums() []Enum
+	// AllEnums returns root enums followed by each model's enums in AllModels order.
+	AllEnums() []Enum
 	// Enum returns the enum at an exact path or the first match by name
-	// in Enums order. It returns nil if there is no match.
+	// in AllEnums order. It returns nil if there is no match.
 	Enum(name string) Enum
 	// EnumItem returns an enum value by path, or nil if it is absent.
 	// The enum portion may be a full path or a short name accepted by Enum.
@@ -156,11 +160,13 @@ type Model interface {
 	// Register binds a Go struct type during sequential configuration setup.
 	Register(reflect.Type) struct{}
 
-	// SetName returns the queryable set name.
-	// It defaults to Name when set is omitted, empty, or null.
-	SetName() string
-	// SetTitle returns the set's display title, defaulting to the capitalized set name.
-	SetTitle() string
+	// Set describes the model's queryable set.
+	Set() ModelSet
+
+	// Models returns direct child models, named declarations first, then inline.
+	Models() []Model
+	// Enums returns enums declared on this model, named declarations first, then inline.
+	Enums() []Enum
 
 	// ToTitle returns the expression for an instance's title.
 	ToTitle() string
@@ -169,7 +175,7 @@ type Model interface {
 	// ToIcon returns the expression for an instance's icon.
 	ToIcon() string
 
-	// Attrs returns the model attributes, including the generated identifier.
+	// Attrs returns declared attributes, generated sets, the owner of a nested model and the ID.
 	Attrs() []Attribute
 	// Groups returns the attribute groups in declaration order.
 	Groups() []Group
@@ -180,8 +186,24 @@ type Model interface {
 
 	// PreviousName returns the model's former local name, or an empty string if unspecified.
 	PreviousName() string
-	// PreviousSet returns the model's former effective set name, or an empty string if unspecified.
-	PreviousSet() string
+}
+
+// ModelSet exposes set properties declared on a model.
+type ModelSet interface {
+	// Model returns the model whose records form this set.
+	Model() Model
+	// Name returns the local set name, defaulting to the model name.
+	Name() string
+	// Path returns the query root, qualified by the enclosing model's path.
+	Path() string
+	// PreviousName returns the local previous_set value, or an empty string.
+	PreviousName() string
+	// PreviousPath qualifies PreviousName like Path and is empty when unspecified.
+	PreviousPath() string
+	// Title defaults to the capitalized local set name.
+	Title() string
+	Description() string
+	Icon() string
 }
 
 // Enum describes an enumeration and its allowed values.
@@ -237,7 +259,7 @@ type Attribute interface {
 	// Multiline reports whether the attribute requests a multiline text input.
 	Multiline() bool
 
-	// Query returns the declared query expression for a set attribute.
+	// Query returns the effective expression, including any implicit owner filter.
 	Query() string
 	// LookupQuery returns the declared query expression for reference candidates.
 	LookupQuery() string

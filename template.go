@@ -143,8 +143,8 @@ func (s *schema) warmTemplates() error {
 		return template, nil
 	}
 	query := &templateCache{parser: TemplateEngine.Query}
-	for _, model := range s.config.Models() {
-		table := s.tables[model.Name()]
+	for _, model := range s.config.AllModels() {
+		table := s.tables[model.Path()]
 		toTitleExpr := model.ToTitle()
 		if toTitleExpr == "" {
 			toTitleExpr = "{{UID}}"
